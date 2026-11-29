@@ -152,15 +152,30 @@ class Planner:
         specs = [FieldSpec(name=n, type=_guess_type(n)) for n in names]
         date_fields = [s.name for s in specs if s.type == "date"]
         one_line = " ".join(query.split())
+        core = core_topic(query)
         rng = _years(query)
-        queries = [one_line]
+        queries = [f"{core} {rng[0]}-{rng[1]} list" if rng else f"{core} list"]
         if rng:
-            queries += [f"{one_line} {y}" for y in range(rng[0], rng[1] + 1)][: self.max_queries - 1]
+            queries += [f"{core} {y} list" for y in range(rng[0], rng[1] + 1)][: self.max_queries - 1]
         return ResearchPlan(
-            intent=one_line, entity="item", fields=specs, key_fields=names[:1],
+            intent=one_line, entity=core, fields=specs, key_fields=names[:1],
             date_field=next((n for n in date_fields if "release" in n), date_fields[0] if date_fields else None),
             date_range=rng, exclude_future=_wants_past(query), search_queries=queries,
         )
+
+
+_LEAD = re.compile(r"^(please\s+)?(find|search( for)?|list|get|give me|show( me)?|collect|research)\s+", re.I)
+_YEARS_SPAN = re.compile(r"\b(between|from|in|during|since)?\s*(19|20)\d{2}(\s*(and|to|-|–)\s*(19|20)\d{2})?\b", re.I)
+
+
+def core_topic(query: str, max_words: int = 8) -> str:
+    """'Find smartphones commercially released between 2020 and 2026. Extract ...' -> 'smartphones commercially released'"""
+    first = re.split(r"(?<=[.!?])\s+|\n\s*\n", " ".join(query.split()) if "\n\n" not in query else query.strip())[0]
+    first = " ".join(first.split()).rstrip(".!?")
+    first = _LEAD.sub("", first)
+    first = _YEARS_SPAN.sub(" ", first)
+    words = first.split()
+    return " ".join(words[:max_words]) or "items"
 
 
 def _guess_type(name: str) -> str:

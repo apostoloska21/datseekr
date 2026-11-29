@@ -1,0 +1,100 @@
+# CLAUDE.md — datseekr
+
+Guide for Claude (and humans) working on this repository. Owner: Martina. Talk to her in Macedonian.
+
+## What datseekr is
+
+An open-source, general-purpose **web research** package. The user asks a question in plain language
+(any language); datseekr searches the web, scrapes pages, extracts a structured table and backs every
+row with a source URL and a verbatim evidence quote. Smartphone release dates 2020–2026 are only the
+first benchmark, never the design target.
+
+```python
+from datseekr import WebScout
+result = WebScout(mode="ai", model="qwen3:4b").scrape("Find European companies developing quantum computers")
+result.to_dataframe(); result.research_report; result.sources
+```
+
+## Non-negotiable principles
+
+1. **Never answer from LLM memory.** The LLM plans searches, reads page text and judges gaps. Every
+   output value must appear on a scraped page. `Validator` drops rows whose evidence is not on the page
+   and blanks values not on the page (`strict=False` keeps them flagged `verified=False`).
+   Never weaken this to get more rows. The model's training cutoff does not matter.
+2. **One shared engine, two strategies.** `ResearchEngine` = search → rank → fetch → extract → validate
+   → dedup. `mode="ai"` runs one controlled pass; `mode="autonomous"` loops: evaluate gaps → new
+   searches → repeat. Scraping always runs in both modes.
+3. **Nothing domain-specific in the core.** Domain knowledge goes in optional recipes (`recipes.py`).
+4. **Two interfaces, one core.** Python SDK now; the Chrome extension (later) talks to the same core
+   through a small local API server (FastAPI). No business logic in the extension.
+
+## Decisions agreed with Martina (2026-11-29)
+
+| Topic | Decision |
+|---|---|
+| Name | `datseekr` for pip and import; class `WebScout` |
+| LLM | Ollama first (default `qwen3:4b`), pluggable `BaseLLM`; OpenAI-compatible backend exists |
+| Search | DuckDuckGo default (`ddgs`, region `us-en`), plus SearxNG, Brave (`BRAVE_API_KEY`), Tavily (`TAVILY_API_KEY`) |
+| Fetching | `fetcher="auto"`: httpx with an honest User-Agent; empty or 403 pages retried with Crawl4AI if installed; robots.txt never bypassed |
+| Columns | Planner infers them; user can force `fields=[...]`, `FieldSpec`s or a pydantic model; the user wins |
+| Strictness | Drop unproven rows by default; `strict=False` keeps them flagged |
+| Autonomous stop | `max_sources`, `max_iterations`, `target_rows`, `time_limit`, coverage gaps override an over-confident LLM |
+| Language | Queries in Macedonian (any language) accepted; search adds local-language queries |
+| Recipes | `products-release-dates`, `papers`, `companies`; `register_recipe()` for more |
+| Output | Every run auto-saves `data.csv`, `data.json`, `report.md` to `output/<date>_<topic>/` (`autosave=False` to disable); `result.save("x.csv")` with a bare name also goes to `output/` |
+| License | MIT; respect robots.txt and rate-limit |
+
+## Layout
+
+```
+datseekr/
+  client.py             WebScout: public API (scrape / ascrape, sync works in Jupyter)
+  agents/planner.py     query -> ResearchPlan (fields, dates, queries); heuristic fallback without LLM
+  agents/researcher.py  ResearchEngine (the shared pipeline)
+  agents/orchestrator.py AIResearchStrategy, AutonomousResearchStrategy
+  agents/evaluator.py   gap evaluation for autonomous mode
+  discovery/            search backends, source ranking
+  scraping/             fetchers (httpx, Crawl4AI, auto), HTML->text, LLM extractor
+  llm/                  BaseLLM, Ollama (with preflight check), OpenAI-compatible
+  validation/           grounding validator, date parsing, dedup/merge
+  schemas/              pydantic models, ResearchResult (exports, save, save_run)
+  exporters/report.py   Markdown research report (built from run data, never by the LLM)
+  recipes.py            optional presets
+tests/                  offline tests with fake search, fetcher and LLM
+examples/               phone_release_dates.py, quickstart.ipynb
+output/                 run results (git-ignored)
+```
+
+## Setup on Martina's Mac (VS Code terminal, inside the `datseekr` folder)
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"          # the "." matters: `pip install -e` alone fails
+pytest                           # offline, no internet or Ollama needed
+ollama pull qwen3:4b             # ~2.5 GB; Ollama app must be running
+python examples/phone_release_dates.py
+pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403 / JavaScript pages
+```
+
+## Troubleshooting (from the first real run, 2026-11-29)
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `ModuleNotFoundError: No module named 'datseekr'` in pytest | package not installed (`pip install -e` without `.`) | `pip install -e ".[dev]"`; pytest now also adds the repo root to the path |
+| `zsh: command not found: ollama` | Ollama CLI not on PATH yet | open the Ollama app once (it installs the CLI) or a new terminal |
+| `bind: address already in use` on `ollama serve` | Ollama app is already serving | nothing to do; don't run `ollama serve` |
+| `Cannot reach Ollama` / `ollama list` empty | no model downloaded | `ollama pull qwen3:4b`; datseekr now stops before searching with a clear message |
+| `model requires 16.9 GiB but only 11.3 GiB are available` | model too big for the Mac's memory | use `qwen3:4b` (or `qwen3:8b`); remove the big one with `ollama rm <name>` |
+| `DNSError ... wt.wikipedia.org` | ddgs used region `wt-wt`, its Wikipedia engine took `wt` as a language | default region is now `us-en` |
+| Many `HTTP 403` (Wikipedia etc.) | User-Agent looked like a disguised browser bot | honest UA with contact URL; install Crawl4AI for sites that block all scripts |
+| Searches for "item release date …" returned video games | LLM was down, fallback plan used the whole query and `entity="item"` | fallback now extracts the topic ("smartphones commercially released") |
+| `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
+
+## Working rules for Claude
+
+- Agree on a plan with Martina before large changes; she prefers a short recap first.
+- Every behaviour change gets an offline test (fakes in `tests/conftest.py`). Run `pytest`.
+- Real runs (network + Ollama) happen on Martina's Mac; benchmark with phones, papers and companies so
+  the core stays general.
+- Work on a branch and open a PR; never push to `main` directly after the initial commit.
+- Keep the research report generated from run data, never written by the LLM.

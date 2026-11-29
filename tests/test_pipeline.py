@@ -111,7 +111,7 @@ def test_failed_fetch_is_reported_not_fatal():
 def test_report_and_exports():
     result = make("ai").scrape(QUERY)
     rep = result.research_report
-    assert "# WebScout research report" in rep and "## Sources" in rep
+    assert "# datseekr research report" in rep and "## Sources" in rep
     assert result.to_json().startswith("[")
     full = result.to_json(include_metadata=True)
     assert '"sources"' in full and '"plan"' in full

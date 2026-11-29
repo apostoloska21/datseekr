@@ -76,6 +76,10 @@ class BaseLLM(ABC):
                 last = exc
         raise LLMError(str(last))
 
+    async def acheck(self) -> None:
+        """Fail fast before a run if the backend is unreachable or the model is missing."""
+        return None
+
     async def aclose(self) -> None:  # pragma: no cover - default no-op
         return None
 

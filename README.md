@@ -85,6 +85,18 @@ datseekr "Find smartphones commercially released 2020-2026" --mode autonomous \
   --recipe products-release-dates -o phones.csv --report report.md --time-limit 900
 ```
 
+## Output folder
+
+Every run is saved automatically to `output/<date>_<topic>/` (`data.csv`, `data.json` with sources and
+metadata, `report.md`). `result.save("phones.csv")` with a bare file name also writes into `output/`.
+Use `WebScout(output_dir="somewhere")` or `autosave=False` to change this.
+
+## Troubleshooting
+
+See [CLAUDE.md](CLAUDE.md#troubleshooting-from-the-first-real-run-2026-11-29): Ollama not running or
+model not downloaded (datseekr stops with a clear message), model too large for memory (use `qwen3:4b`),
+HTTP 403 pages (install the `browser` extra).
+
 ## Options
 
 ```python

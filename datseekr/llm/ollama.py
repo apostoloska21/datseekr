@@ -40,6 +40,21 @@ class OllamaLLM(BaseLLM):
             self._client = httpx.AsyncClient(timeout=self.timeout, transport=self._transport)
         return self._client
 
+    async def acheck(self) -> None:
+        try:
+            resp = await self._get_client().get(f"{self.host}/api/tags", timeout=10)
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise LLMError(
+                f"Ollama is not running at {self.host}. Open the Ollama app (or run `ollama serve`) and try again."
+            ) from exc
+        names = [m.get("name", "") for m in resp.json().get("models", [])]
+        wanted = self.model if ":" in self.model else f"{self.model}:latest"
+        if wanted not in names and self.model not in names:
+            have = ", ".join(names) or "none"
+            raise LLMError(f"Model {self.model!r} is not downloaded in Ollama (downloaded: {have}). "
+                           f"Run: ollama pull {self.model}")
+
     async def acomplete(self, prompt: str, *, system: str | None = None, json_schema: dict | None = None) -> str:
         messages = []
         if system:
@@ -70,7 +85,11 @@ class OllamaLLM(BaseLLM):
         if resp.status_code == 404:
             raise LLMError(f"Model {self.model!r} not found in Ollama. Run: ollama pull {self.model}")
         if resp.status_code >= 400:
-            raise LLMError(f"Ollama error {resp.status_code}: {resp.text[:300]}")
+            text = resp.text[:300]
+            if "requires" in text and "available" in text:
+                raise LLMError(f"Model {self.model!r} needs more memory than this computer has free ({text}). "
+                               "Use a smaller model, e.g. model='qwen3:4b'.")
+            raise LLMError(f"Ollama error {resp.status_code}: {text}")
         return resp.json().get("message", {}).get("content", "")
 
     async def aclose(self) -> None:

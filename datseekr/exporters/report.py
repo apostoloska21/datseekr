@@ -20,7 +20,7 @@ _REASONS = {
 
 def build_report(*, query: str, mode: str, plan: ResearchPlan, iterations: list[IterationLog],
                  sources: list[Source], rows: list[dict], validation: dict, metadata: dict) -> str:
-    lines = [f"# WebScout research report", "", f"**Query:** {' '.join(query.split())}", "",
+    lines = [f"# datseekr research report", "", f"**Query:** {' '.join(query.split())}", "",
              f"**Mode:** {mode} · **LLM:** {metadata.get('llm')} · **Duration:** {metadata.get('duration_s')} s", ""]
     lines += ["## Plan", f"- One row = {plan.entity}", f"- Fields: {', '.join(plan.field_names)}",
               f"- Identity: {', '.join(plan.key_fields)}"]
