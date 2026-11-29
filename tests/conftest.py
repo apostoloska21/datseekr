@@ -180,6 +180,12 @@ class FakeFetcher(BaseFetcher):
         return Page(url=url, title=title, text=text)
 
 
+@pytest.fixture(autouse=True)
+def _run_in_tmp(tmp_path, monkeypatch):
+    """Runs autosave into ./output; keep that inside a temp folder during tests."""
+    monkeypatch.chdir(tmp_path)
+
+
 @pytest.fixture
 def fakes():
     return FakeLLM(), FakeSearch(), FakeFetcher()

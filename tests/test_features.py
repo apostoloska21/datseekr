@@ -123,3 +123,60 @@ def test_keyed_search_needs_key(monkeypatch):
 def test_default_fetcher_is_auto():
     scout = WebScout(llm=FakeLLM())
     assert scout._fetcher == "auto"
+
+
+def test_autosave_writes_run_folder(tmp_path):
+    result = make("ai").scrape(QUERY)
+    assert result.run_dir is not None and result.run_dir.parent.name == "output"
+    assert {p.name for p in result.run_dir.iterdir()} == {"data.csv", "data.json", "report.md"}
+    path = result.save("phones.csv")
+    assert path.resolve() == tmp_path.resolve() / "output" / "phones.csv" and path.exists()
+    no_save = make("ai", autosave=False).scrape(QUERY)
+    assert no_save.run_dir is None
+
+
+async def test_ollama_preflight_messages():
+    from datseekr.llm import OllamaLLM
+    from datseekr.llm.base import LLMError
+
+    def tags(models):
+        return httpx.MockTransport(lambda r: httpx.Response(200, json={"models": [{"name": m} for m in models]}))
+
+    await OllamaLLM("qwen3:4b", transport=tags(["qwen3:4b"])).acheck()
+    await OllamaLLM("llama3", transport=tags(["llama3:latest"])).acheck()
+    with pytest.raises(LLMError, match="ollama pull qwen3:4b"):
+        await OllamaLLM("qwen3:4b", transport=tags([])).acheck()
+
+    def down(request):
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(LLMError, match="not running"):
+        await OllamaLLM("qwen3:4b", transport=httpx.MockTransport(down)).acheck()
+
+
+def test_scrape_stops_early_when_llm_unavailable():
+    from datseekr.llm.base import LLMError
+
+    class Down(FakeLLM):
+        async def acheck(self):
+            raise LLMError("Ollama is not running")
+
+    search = FakeSearch()
+    with pytest.raises(LLMError, match="not running"):
+        WebScout(llm=Down(), search=search, fetcher=FakeFetcher(), today=TODAY).scrape(QUERY)
+    assert search.queries == []  # nothing searched or scraped
+
+
+def test_fallback_plan_uses_short_topic():
+    from datseekr.agents.planner import Planner
+
+    plan = Planner(FakeLLM()).fallback(QUERY, ["brand", "model", "release_date"])
+    assert plan.entity == "smartphones commercially released"
+    assert plan.search_queries[0] == "smartphones commercially released 2020-2026 list"
+    assert "smartphones commercially released 2021 list" in plan.search_queries
+
+
+def test_ddg_region_is_valid_language():
+    from datseekr.discovery.search import DuckDuckGoSearch
+
+    assert DuckDuckGoSearch().region.split("-")[1] == "en"

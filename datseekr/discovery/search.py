@@ -30,7 +30,7 @@ class DuckDuckGoSearch(SearchBackend):
 
     name = "duckduckgo"
 
-    def __init__(self, region: str = "wt-wt", safesearch: str = "moderate", backend: str = "auto", delay: float = 1.5):
+    def __init__(self, region: str = "us-en", safesearch: str = "moderate", backend: str = "auto", delay: float = 1.5):
         self.region = region
         self.safesearch = safesearch
         self.backend = backend

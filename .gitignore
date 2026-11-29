@@ -11,3 +11,4 @@ build/
 *.csv
 *.xlsx
 !examples/*.csv
+output/

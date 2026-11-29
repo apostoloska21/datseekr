@@ -15,7 +15,7 @@ Extract brand, model, announcement date, commercial release date and release cou
 """
 
 scout = WebScout(
-    mode="autonomous",          # or "ai" for a single, faster pass
+    mode="ai",                  # start with one fast pass; then try "autonomous"
     llm="ollama",
     model="qwen3:4b",
     preferred_domains=["gsmarena.com", "wikipedia.org", "phonearena.com"],
@@ -34,6 +34,8 @@ print(result)                       # ResearchResult(rows=..., sources_used=...)
 print(result.to_dataframe().head(20))
 print(result.research_report)
 
-result.save("phone_release_dates.csv")      # data + source_url + evidence per row
+# Every run is also saved automatically to output/<date>_<topic>/ (data.csv, data.json, report.md).
+print("Saved to", result.run_dir)
+result.save("phone_release_dates.csv")      # bare names go to output/
 result.save("phone_release_dates.json")     # data + sources + plan + metadata
 result.save("phone_release_dates_report.md", format="markdown")

@@ -10,6 +10,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from pathlib import Path
 
 from pydantic import BaseModel
 
@@ -107,6 +108,9 @@ class WebScout:
         blocked_domains: list[str] | None = None,
         llm_options: dict | None = None,
         today: date | None = None,
+        output_dir: str | Path | None = "output",
+        autosave: bool = True,
+        user_agent: str | None = None,
         verbose: bool = False,
     ):
         if mode not in MODES:
@@ -124,6 +128,9 @@ class WebScout:
         self.preferred_domains = preferred_domains
         self.blocked_domains = blocked_domains
         self.today = today
+        self.output_dir = Path(output_dir) if output_dir else None
+        self.autosave = autosave and self.output_dir is not None
+        self.user_agent = user_agent
         if verbose:
             logging.basicConfig(format="%(asctime)s datseekr %(message)s", datefmt="%H:%M:%S")
             log.setLevel(logging.INFO)
@@ -172,8 +179,17 @@ class WebScout:
         started, t0 = utcnow(), time.perf_counter()
 
         search = get_search(self._search)
-        fetcher = get_fetcher(self._fetcher, **({"respect_robots": self.respect_robots}
-                                                if self._fetcher in ("httpx", "auto") else {}))
+        fetch_opts: dict = {}
+        if self._fetcher in ("httpx", "auto"):
+            fetch_opts["respect_robots"] = self.respect_robots
+            if self.user_agent:
+                fetch_opts["user_agent"] = self.user_agent
+        try:
+            await self.llm.acheck()  # fail fast: Ollama not running or model not downloaded
+        except Exception:
+            await self.llm.aclose()
+            raise
+        fetcher = get_fetcher(self._fetcher, **fetch_opts)
         recipe_obj = get_recipe(recipe) if recipe is not None else None
         field_specs = _resolve_fields(fields)
         engine = ResearchEngine(
@@ -223,5 +239,9 @@ class WebScout:
         }
         report = build_report(query=query, mode=mode, plan=plan, iterations=iterations, sources=sources,
                               rows=engine.rows, validation=engine.validation_report, metadata=metadata)
-        return ResearchResult(query=query, data=engine.rows, sources=sources, research_report=report,
-                              metadata=metadata, plan=plan, output=output.lower())
+        result = ResearchResult(query=query, data=engine.rows, sources=sources, research_report=report,
+                                metadata=metadata, plan=plan, output=output.lower(), output_dir=self.output_dir)
+        if self.autosave:
+            run_dir = result.save_run()
+            log.info("saved results to %s", run_dir)
+        return result
