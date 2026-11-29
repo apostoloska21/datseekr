@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "datseekr"
+version = "0.1.0"
+description = "Open-source web research: real search + scraping + structured extraction with local LLMs. Never answers from model memory."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Martina" }]
+keywords = ["web scraping", "research", "llm", "ollama", "data extraction", "agents"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+]
+dependencies = [
+  "httpx>=0.27",
+  "pydantic>=2.6",
+  "pandas>=2.0",
+  "beautifulsoup4>=4.12",
+  "trafilatura>=1.12",
+  "ddgs>=9.0",
+]
+
+[project.optional-dependencies]
+browser = ["crawl4ai>=0.6"]
+excel = ["openpyxl>=3.1"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+datseekr = "datseekr.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["datseekr"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

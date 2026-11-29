@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+.ipynb_checkpoints/
+.DS_Store
+*.csv
+*.xlsx
+!examples/*.csv

@@ -1,0 +1,227 @@
+"""The public entry point: WebScout."""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import inspect
+import logging
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+
+from pydantic import BaseModel
+
+from .agents.evaluator import Evaluator
+from .agents.orchestrator import AIResearchStrategy, AutonomousResearchStrategy
+from .agents.planner import Planner
+from .agents.researcher import ResearchEngine
+from .discovery.search import SearchBackend, get_search
+from .discovery.source_ranker import SourceRanker
+from .exporters.report import build_report
+from .llm import BaseLLM, get_llm
+from .schemas.models import ResearchPlan, utcnow
+from .schemas.result import OUTPUT_FORMATS, ResearchResult
+from .recipes import Recipe, apply_overrides, fields_from_schema, get_recipe
+from .schemas.models import FieldSpec
+from .scraping.crawler import BaseFetcher, get_fetcher
+from .scraping.extractor import Extractor
+
+log = logging.getLogger("datseekr")
+MODES = {"ai", "autonomous"}
+FieldsArg = list[str] | list[FieldSpec] | type[BaseModel] | None
+
+
+def _resolve_fields(fields: FieldsArg) -> list[FieldSpec] | None:
+    if fields is None:
+        return None
+    if isinstance(fields, type) and issubclass(fields, BaseModel):
+        return fields_from_schema(fields)
+    specs = []
+    for f in fields:
+        if isinstance(f, FieldSpec):
+            specs.append(f)
+        else:
+            name = re.sub(r"[^0-9a-z]+", "_", str(f).strip().lower()).strip("_")
+            specs.append(FieldSpec(name=name, type="date" if "date" in name else "string"))
+    return specs or None
+
+
+def _run_sync(coro):
+    """Run a coroutine from sync code, also inside Jupyter where a loop is already running."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
+class _hybridmethod:
+    """Lets both `WebScout.scrape(...)` and `WebScout(...).scrape(...)` work."""
+
+    def __init__(self, func):
+        self.func = func
+        functools.update_wrapper(self, func)
+
+    def __get__(self, obj, cls):
+        if obj is not None:
+            return functools.partial(self.func, obj)
+        ctor_params = set(inspect.signature(cls.__init__).parameters) - {"self"}
+        call_params = set(inspect.signature(self.func).parameters)
+
+        @functools.wraps(self.func)
+        def on_class(*args, **kwargs):
+            ctor = {k: kwargs.pop(k) for k in list(kwargs) if k in ctor_params and k not in call_params}
+            if "mode" in kwargs:
+                ctor["mode"] = kwargs["mode"]
+            return self.func(cls(**ctor), *args, **kwargs)
+
+        return on_class
+
+
+class WebScout:
+    """Real web research: search, scrape, extract, validate. Never answers from LLM memory.
+
+    >>> scout = WebScout(mode="autonomous", llm="ollama", model="qwen3:4b")
+    >>> result = scout.scrape("Find smartphones commercially released between 2020 and 2026 ...")
+    >>> result.to_dataframe()
+    """
+
+    def __init__(
+        self,
+        mode: str = "ai",
+        llm: str | BaseLLM = "ollama",
+        model: str | None = None,
+        *,
+        search: str | SearchBackend = "duckduckgo",
+        fetcher: str | BaseFetcher = "auto",
+        max_sources: int = 20,
+        max_iterations: int = 4,
+        max_queries: int = 6,
+        results_per_query: int = 10,
+        strict: bool = True,
+        respect_robots: bool = True,
+        preferred_domains: list[str] | None = None,
+        blocked_domains: list[str] | None = None,
+        llm_options: dict | None = None,
+        today: date | None = None,
+        verbose: bool = False,
+    ):
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {sorted(MODES)}, got {mode!r}")
+        self.mode = mode
+        self.llm = get_llm(llm, model, **(llm_options or {}))
+        self._search = search
+        self._fetcher = fetcher
+        self.respect_robots = respect_robots
+        self.max_sources = max_sources
+        self.max_iterations = max_iterations
+        self.max_queries = max_queries
+        self.results_per_query = results_per_query
+        self.strict = strict
+        self.preferred_domains = preferred_domains
+        self.blocked_domains = blocked_domains
+        self.today = today
+        if verbose:
+            logging.basicConfig(format="%(asctime)s datseekr %(message)s", datefmt="%H:%M:%S")
+            log.setLevel(logging.INFO)
+
+    def __repr__(self) -> str:
+        return f"WebScout(mode={self.mode!r}, llm={self.llm!r})"
+
+    # ------------------------------------------------------------------ public API
+    @_hybridmethod
+    def scrape(self, query: str, *, mode: str | None = None, max_sources: int | None = None,
+               output: str = "json", fields: FieldsArg = None, recipe: str | Recipe | None = None,
+               max_iterations: int | None = None, target_rows: int | None = None,
+               time_limit: float | None = None, plan: ResearchPlan | None = None) -> ResearchResult:
+        """Run research synchronously (works in scripts and in Jupyter). See `ascrape` for arguments."""
+        return _run_sync(self.ascrape(query, mode=mode, max_sources=max_sources, output=output, fields=fields,
+                                      recipe=recipe, max_iterations=max_iterations, target_rows=target_rows,
+                                      time_limit=time_limit, plan=plan))
+
+    @_hybridmethod
+    async def ascrape(self, query: str, *, mode: str | None = None, max_sources: int | None = None,
+                      output: str = "json", fields: FieldsArg = None, recipe: str | Recipe | None = None,
+                      max_iterations: int | None = None, target_rows: int | None = None,
+                      time_limit: float | None = None, plan: ResearchPlan | None = None) -> ResearchResult:
+        """Run research asynchronously.
+
+        Args:
+            query: what to research, in natural language.
+            mode: "ai" (controlled single pass) or "autonomous" (iterative agent loop).
+            max_sources: maximum number of web pages to scrape.
+            output: default format for `result.export()` / `result.save()`: json, csv, dataframe, markdown.
+            fields: force the output columns: a list of names (["brand", "model", "release_date"]),
+                a list of FieldSpec, or a pydantic model class. The user's columns always win.
+            recipe: a preset for a kind of research ("products-release-dates", "papers", "companies"
+                or your own Recipe). See `datseekr.recipes.list_recipes()`.
+            max_iterations: autonomous mode only.
+            target_rows: autonomous mode keeps searching until at least this many rows exist.
+            time_limit: seconds; no new pages or iterations start after it (results so far are kept).
+            plan: skip the planner and use this ResearchPlan.
+        """
+        mode = mode or self.mode
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {sorted(MODES)}, got {mode!r}")
+        if output.lower() not in OUTPUT_FORMATS:
+            raise ValueError(f"output must be one of {sorted(OUTPUT_FORMATS)}")
+        max_sources = max_sources or self.max_sources
+        started, t0 = utcnow(), time.perf_counter()
+
+        search = get_search(self._search)
+        fetcher = get_fetcher(self._fetcher, **({"respect_robots": self.respect_robots}
+                                                if self._fetcher in ("httpx", "auto") else {}))
+        recipe_obj = get_recipe(recipe) if recipe is not None else None
+        field_specs = _resolve_fields(fields)
+        engine = ResearchEngine(
+            search=search, fetcher=fetcher, extractor=Extractor(self.llm),
+            ranker=SourceRanker(self.preferred_domains, self.blocked_domains),
+            results_per_query=self.results_per_query, strict=self.strict, today=self.today,
+            deadline=(time.monotonic() + time_limit) if time_limit else None,
+        )
+        try:
+            if plan is None:
+                names = [f.name for f in (field_specs or (recipe_obj.fields if recipe_obj else []))] or None
+                plan = await Planner(self.llm, max_queries=self.max_queries,
+                                     today=self.today).aplan(query, names)
+                plan = apply_overrides(plan, field_specs, recipe_obj)
+            log.info("plan: %s", plan.model_dump_json())
+            if mode == "ai":
+                strategy = AIResearchStrategy()
+            else:
+                strategy = AutonomousResearchStrategy(
+                    Evaluator(self.llm, target_rows=target_rows), max_iterations=max_iterations or self.max_iterations
+                )
+            iterations = await strategy.arun(engine, plan, max_sources=max_sources)
+        finally:
+            await engine.aclose()
+            await self.llm.aclose()
+
+        sources = sorted(engine.sources.values(), key=lambda s: (s.iteration, -s.score))
+        metadata = {
+            "mode": mode,
+            "llm": f"{self.llm.name}:{self.llm.model}",
+            "search": getattr(search, "name", type(search).__name__),
+            "fetcher": getattr(fetcher, "name", type(fetcher).__name__),
+            "started_at": started.isoformat(),
+            "finished_at": utcnow().isoformat(),
+            "duration_s": round(time.perf_counter() - t0, 1),
+            "iterations": len(iterations),
+            "recipe": recipe_obj.name if recipe_obj else None,
+            "strict": self.strict,
+            "time_limit_hit": engine.deadline_passed(),
+            "queries": list(engine.queries_done),
+            "sources_considered": len(sources),
+            "pages_read": sum(s.status == "ok" for s in sources),
+            "pages_failed": sum(s.status in {"failed", "blocked"} for s in sources),
+            "rows": len(engine.rows),
+            "validation": engine.validation_report,
+            "iteration_log": [it.model_dump(mode="json") for it in iterations],
+        }
+        report = build_report(query=query, mode=mode, plan=plan, iterations=iterations, sources=sources,
+                              rows=engine.rows, validation=engine.validation_report, metadata=metadata)
+        return ResearchResult(query=query, data=engine.rows, sources=sources, research_report=report,
+                              metadata=metadata, plan=plan, output=output.lower())
