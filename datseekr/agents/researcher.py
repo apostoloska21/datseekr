@@ -5,7 +5,9 @@ Both research modes drive this same engine; they only differ in how they plan an
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 import time
 from datetime import date
 
@@ -15,15 +17,29 @@ from ..schemas.models import Page, ResearchPlan, Source, utcnow
 from ..scraping.crawler import BaseFetcher, FetchBlocked
 from ..scraping.extractor import Extractor
 from ..validation.deduplication import merge_records
+from ..validation.relevance import RelevanceFilter
 from ..validation.validator import Validator
+from .planner import core_topic
 
 log = logging.getLogger("datseekr")
+
+
+def shorten_query(query: str, max_words: int = 6) -> str | None:
+    """'Find smartphones commercially released ... 2021' -> 'smartphones commercially released 2021'.
+    Returns None when the query is already short."""
+    years = re.findall(r"\b(?:19|20)\d{2}\b", query)
+    topic = core_topic(query, max_words=max_words)
+    short = " ".join([topic, *dict.fromkeys(years[-1:])]).strip()
+    if not short or short.lower() == query.strip().lower() or len(short.split()) >= len(query.split()):
+        return None
+    return short
 
 
 class ResearchEngine:
     def __init__(self, *, search: SearchBackend, fetcher: BaseFetcher, extractor: Extractor,
                  ranker: SourceRanker | None = None, results_per_query: int = 10, strict: bool = True,
-                 today: date | None = None, deadline: float | None = None):
+                 today: date | None = None, deadline: float | None = None,
+                 relevance: RelevanceFilter | None = None):
         self.search = search
         self.fetcher = fetcher
         self.extractor = extractor
@@ -32,10 +48,12 @@ class ResearchEngine:
         self.strict = strict
         self.today = today
         self.deadline = deadline  # time.monotonic() value; None = no time limit
+        self.relevance = relevance  # optional topic check; it can only drop rows
         # run state
         self.sources: dict[str, Source] = {}
         self.pages: dict[str, Page] = {}
         self.raw_records: list[dict] = []
+        self.off_topic: list[dict] = []
         self.queries_done: list[str] = []
         self.validation_report: dict = {}
         self.rows: list[dict] = []
@@ -51,6 +69,13 @@ class ResearchEngine:
             self.queries_done.append(q)
             found = await self.search.asearch(q, self.results_per_query)
             log.info("search %r -> %d results", q, len(found))
+            if not found:
+                # Long or over-specific queries often return nothing: retry once with a short version.
+                short = shorten_query(q)
+                if short and short not in self.queries_done:
+                    self.queries_done.append(short)
+                    found = await self.search.asearch(short, self.results_per_query)
+                    log.info("search %r (shortened) -> %d results", short, len(found))
             hits.extend(found)
         ranked = self.ranker.rank(hits, plan, seen=set(self.sources), limit=limit, iteration=iteration)
         for src in ranked:
@@ -73,23 +98,31 @@ class ResearchEngine:
                 src.status = "blocked" if isinstance(result, FetchBlocked) else "failed"
                 src.error = str(result)
                 log.info("fetch %s: %s", src.status, src.url)
-        for src in sources:
-            page = self.pages.get(src.url)
-            if page is None:
-                continue
+        async def _one(src: Source) -> int:
+            page = self.pages[src.url]
             if self.deadline_passed():
                 src.status, src.error = "skipped", "time limit reached before extraction"
-                continue
+                return 0
             records = await self.extractor.aextract(page, plan)
+            if self.relevance is not None and records:
+                records, dropped = await self.relevance.afilter(records, plan)
+                self.off_topic.extend(dropped)
             src.records_found = len(records)
             self.raw_records.extend(records)
-            found += len(records)
             log.info("extracted %d records from %s", len(records), src.url)
+            return len(records)
+
+        # Pages are read concurrently; the extractor's semaphore limits parallel LLM calls.
+        counts = await asyncio.gather(*(_one(s) for s in sources if s.url in self.pages))
+        found += sum(counts)
         return found
 
     def consolidate(self, plan: ResearchPlan) -> list[dict]:
         validator = Validator(plan, strict=self.strict, today=self.today)
         kept, report = validator.validate(self.raw_records, self.pages)
+        if self.off_topic:
+            report["raw"] = report.get("raw", 0) + len(self.off_topic)
+            report["dropped_off_topic"] = len(self.off_topic)
         self.validation_report = report
         self.rows = merge_records(kept, plan)
         per_source: dict[str, int] = {}

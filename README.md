@@ -62,7 +62,9 @@ User query ─► Planner (intent, fields, date range, queries)
 3. Dates are normalised (`2020, October 23`, `23.10.2020`, `Oct 2020`, `Q3 2021` …). With
    "released"/"commercially" queries, rows marked *expected / coming soon / rumored* or dated in the future
    are dropped.
-4. Rows found on several sites are merged; `n_sources`, `sources` and `conflicts` show agreement.
+4. A topic check removes rows that are on the page but are not the kind of thing asked for
+   (e.g. a video game on a "2026 tech launches" page when you asked for phones). It can only remove rows.
+5. Rows found on several sites are merged; `n_sources`, `sources` and `conflicts` show agreement.
 
 ## Install
 
@@ -109,6 +111,7 @@ WebScout(
     max_sources=20, max_iterations=4,
     preferred_domains=[...], blocked_domains=[...],
     strict=True,              # drop rows whose evidence is not on the page; False = keep with verified=False
+    topic_check=True,         # drop rows that are on the page but are not what you asked for (can only remove)
     respect_robots=True,      # honour robots.txt
     llm_options={"host": "http://localhost:11434", "num_ctx": 8192},
     verbose=False,

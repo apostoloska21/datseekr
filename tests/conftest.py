@@ -42,6 +42,7 @@ PAGES = {
     "https://blog.example.com/google-pixel": (
         "Pixel timeline",
         "Google Pixel 5 was announced September 30, 2020 and went on sale October 15, 2020 in the United States.\n"
+        "Also this year: Rockstar Games released GTA VI on May 26, 2026 worldwide.\n"
         + "Blog filler. " * 30,
     ),
 }
@@ -98,8 +99,14 @@ EXTRACTIONS = {
         {"brand": "Google", "model": "Pixel 5", "announcement_date": "September 30, 2020",
          "release_date": "October 15, 2020", "release_country": "United States",
          "evidence": "Google Pixel 5 was announced September 30, 2020 and went on sale October 15, 2020 in the United States."},
+        # grounded on the page, but not a smartphone: only the topic check removes it
+        {"brand": "Rockstar Games", "model": "GTA VI", "announcement_date": None,
+         "release_date": "May 26, 2026", "release_country": "worldwide",
+         "evidence": "Rockstar Games released GTA VI on May 26, 2026 worldwide."},
     ],
 }
+
+OFF_TOPIC = ("GTA VI", "GPT-6")
 
 PLAN = {
     "intent": "Smartphones commercially released 2020-2026 with dates",
@@ -141,6 +148,11 @@ class FakeLLM(BaseLLM):
             if self.evaluations:
                 return json.dumps(self.evaluations.pop(0))
             return json.dumps({"sufficient": True, "reasoning": "looks complete", "missing": [], "new_queries": []})
+        if "relevance classifier" in system:
+            self.calls.append("relevance")
+            items = re.findall(r"^(\d+)\. (.*)$", prompt, re.MULTILINE)
+            return json.dumps({"items": [{"index": int(i), "match": not any(w in label for w in OFF_TOPIC)}
+                                         for i, label in items]})
         if "extraction engine" in system:
             self.calls.append("extract")
             url = re.search(r"PAGE URL: (\S+)", prompt)[1]

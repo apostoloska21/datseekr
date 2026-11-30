@@ -6,7 +6,7 @@ import os
 
 import httpx
 
-from .base import BaseLLM, LLMError
+from .base import BaseLLM, LLMError, LLMTimeout
 
 
 class OllamaLLM(BaseLLM):
@@ -20,7 +20,7 @@ class OllamaLLM(BaseLLM):
         temperature: float = 0.0,
         num_ctx: int = 8192,
         think: bool | None = False,
-        timeout: float = 300.0,
+        timeout: float = 180.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         super().__init__(model, temperature)
@@ -81,7 +81,7 @@ class OllamaLLM(BaseLLM):
         except httpx.ConnectError as exc:
             raise LLMError(f"Cannot reach Ollama at {self.host}. Is `ollama serve` running?") from exc
         except httpx.TimeoutException as exc:
-            raise LLMError(f"Ollama timed out after {self.timeout}s") from exc
+            raise LLMTimeout(f"Ollama timed out after {self.timeout}s") from exc
         if resp.status_code == 404:
             raise LLMError(f"Model {self.model!r} not found in Ollama. Run: ollama pull {self.model}")
         if resp.status_code >= 400:
