@@ -13,6 +13,7 @@ _REASONS = {
     "dropped_out_of_date_range": "outside the requested date range",
     "dropped_future_date": "date is in the future",
     "dropped_no_page": "page text unavailable",
+    "dropped_off_topic": "not the kind of item asked for (topic check)",
     "kept_without_date": "kept, but date not stated on page",
     "kept_unverified": "kept as unverified (strict=False)",
 }

@@ -6,7 +6,7 @@ import os
 
 import httpx
 
-from .base import BaseLLM, LLMError
+from .base import BaseLLM, LLMError, LLMTimeout
 
 
 class OpenAICompatibleLLM(BaseLLM):
@@ -19,7 +19,7 @@ class OpenAICompatibleLLM(BaseLLM):
         base_url: str | None = None,
         api_key: str | None = None,
         temperature: float = 0.0,
-        timeout: float = 300.0,
+        timeout: float = 180.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         super().__init__(model, temperature)
@@ -39,6 +39,8 @@ class OpenAICompatibleLLM(BaseLLM):
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 json={"model": self.model, "messages": messages, "temperature": self.temperature},
             )
+        except httpx.TimeoutException as exc:
+            raise LLMTimeout(f"LLM timed out after {self.timeout}s") from exc
         except httpx.HTTPError as exc:
             raise LLMError(f"Cannot reach {self.base_url}: {exc}") from exc
         if resp.status_code >= 400:

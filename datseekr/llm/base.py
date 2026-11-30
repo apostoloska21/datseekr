@@ -12,6 +12,10 @@ class LLMError(RuntimeError):
     pass
 
 
+class LLMTimeout(LLMError):
+    """The model took too long; callers may retry with a smaller input."""
+
+
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 

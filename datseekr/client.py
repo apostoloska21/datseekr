@@ -28,6 +28,7 @@ from .recipes import Recipe, apply_overrides, fields_from_schema, get_recipe
 from .schemas.models import FieldSpec
 from .scraping.crawler import BaseFetcher, get_fetcher
 from .scraping.extractor import Extractor
+from .validation.relevance import RelevanceFilter
 
 log = logging.getLogger("datseekr")
 MODES = {"ai", "autonomous"}
@@ -103,6 +104,7 @@ class WebScout:
         max_queries: int = 6,
         results_per_query: int = 10,
         strict: bool = True,
+        topic_check: bool = True,
         respect_robots: bool = True,
         preferred_domains: list[str] | None = None,
         blocked_domains: list[str] | None = None,
@@ -125,6 +127,7 @@ class WebScout:
         self.max_queries = max_queries
         self.results_per_query = results_per_query
         self.strict = strict
+        self.topic_check = topic_check
         self.preferred_domains = preferred_domains
         self.blocked_domains = blocked_domains
         self.today = today
@@ -197,6 +200,7 @@ class WebScout:
             ranker=SourceRanker(self.preferred_domains, self.blocked_domains),
             results_per_query=self.results_per_query, strict=self.strict, today=self.today,
             deadline=(time.monotonic() + time_limit) if time_limit else None,
+            relevance=RelevanceFilter(self.llm) if self.topic_check else None,
         )
         try:
             if plan is None:
@@ -228,6 +232,7 @@ class WebScout:
             "iterations": len(iterations),
             "recipe": recipe_obj.name if recipe_obj else None,
             "strict": self.strict,
+            "topic_check": self.topic_check,
             "time_limit_hit": engine.deadline_passed(),
             "queries": list(engine.queries_done),
             "sources_considered": len(sources),

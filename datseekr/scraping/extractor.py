@@ -8,7 +8,7 @@ import re
 
 from bs4 import BeautifulSoup
 
-from ..llm.base import BaseLLM, LLMError
+from ..llm.base import BaseLLM, LLMError, LLMTimeout
 from ..schemas.models import Page, ResearchPlan
 
 log = logging.getLogger("datseekr")
@@ -53,7 +53,7 @@ def html_to_text(html: str, url: str = "") -> tuple[str, str]:
 
 # --------------------------------------------------------------------------- chunking
 
-def chunk_text(text: str, size: int = 6000, overlap: int = 300) -> list[str]:
+def chunk_text(text: str, size: int = 3500, overlap: int = 300) -> list[str]:
     if len(text) <= size:
         return [text]
     chunks, start = [], 0
@@ -125,6 +125,8 @@ Fields:
 Rules:
 - Use ONLY the PAGE TEXT. Do not add items or values from memory.
 - Copy dates exactly as written on the page (e.g. "2020, October 23" or "23 October 2020").
+- Copy names in full as written. Never cut a name in the wrong place: "Nothing Phone (3a)" is
+  brand "Nothing" + model "Phone (3a)", not brand "Phone".
 - Use null for any value that the page does not state.
 - If the page has no matching items, return {{"records": []}}.
 
@@ -139,11 +141,17 @@ PAGE TEXT:
 
 
 class Extractor:
-    def __init__(self, llm: BaseLLM, *, chunk_chars: int = 6000, max_chunks_per_page: int = 4, concurrency: int = 2):
+    """Reads page text with the LLM. Long pages are split into small chunks (short LLM answers are
+    fast and rarely time out); a chunk that still times out is split in half and retried once."""
+
+    def __init__(self, llm: BaseLLM, *, chunk_chars: int = 3500, max_chunks_per_page: int = 8,
+                 concurrency: int = 2, min_split_chars: int = 800):
         self.llm = llm
         self.chunk_chars = chunk_chars
         self.max_chunks_per_page = max_chunks_per_page
+        self.min_split_chars = min_split_chars
         self._sem = asyncio.Semaphore(concurrency)
+        self.timeouts = 0
 
     def select_chunks(self, page: Page, plan: ResearchPlan) -> list[str]:
         chunks = chunk_text(page.text, self.chunk_chars)
@@ -153,26 +161,39 @@ class Extractor:
         keep = sorted(ranked[: self.max_chunks_per_page])
         return [chunks[i] for i in keep]
 
+    async def _extract_chunk(self, page: Page, plan: ResearchPlan, chunk: str, schema: dict,
+                             split_ok: bool = True) -> list[dict]:
+        try:
+            async with self._sem:
+                data = await self.llm.ajson(extraction_prompt(plan, page, chunk), system=EXTRACT_SYSTEM,
+                                            json_schema=schema)
+        except LLMTimeout as exc:
+            self.timeouts += 1
+            if split_ok and len(chunk) >= 2 * self.min_split_chars:
+                log.info("timeout on %s; retrying the chunk in two halves", page.url)
+                halves = chunk_text(chunk, len(chunk) // 2 + 1, overlap=150)
+                parts = await asyncio.gather(*(self._extract_chunk(page, plan, h, schema, split_ok=False)
+                                               for h in halves))
+                return [r for part in parts for r in part]
+            log.warning("extraction failed on %s: %s", page.url, exc)
+            return []
+        except LLMError as exc:
+            log.warning("extraction failed on %s: %s", page.url, exc)
+            return []
+        rows = data.get("records", []) if isinstance(data, dict) else data if isinstance(data, list) else []
+        return [r for r in rows if isinstance(r, dict)]
+
     async def aextract(self, page: Page, plan: ResearchPlan) -> list[dict]:
         schema = extraction_schema(plan)
+        parts = await asyncio.gather(*(self._extract_chunk(page, plan, c, schema)
+                                       for c in self.select_chunks(page, plan)))
         records: list[dict] = []
-        for chunk in self.select_chunks(page, plan):
-            async with self._sem:
-                try:
-                    data = await self.llm.ajson(extraction_prompt(plan, page, chunk), system=EXTRACT_SYSTEM,
-                                                json_schema=schema)
-                except LLMError as exc:
-                    log.warning("extraction failed on %s: %s", page.url, exc)
-                    continue
-            rows = data.get("records", []) if isinstance(data, dict) else data if isinstance(data, list) else []
-            for row in rows:
-                if not isinstance(row, dict):
-                    continue
-                clean = {f: _clean_value(row.get(f)) for f in plan.field_names}
-                clean["evidence"] = _clean_value(row.get("evidence")) or ""
-                clean["source_url"] = page.url
-                clean["source_title"] = page.title
-                records.append(clean)
+        for row in (r for part in parts for r in part):
+            clean = {f: _clean_value(row.get(f)) for f in plan.field_names}
+            clean["evidence"] = _clean_value(row.get("evidence")) or ""
+            clean["source_url"] = page.url
+            clean["source_title"] = page.title
+            records.append(clean)
         return records
 
 

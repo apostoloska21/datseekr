@@ -33,6 +33,24 @@ def _strip_key_prefixes(rec: dict, key_fields: list[str]) -> dict:
     return out
 
 
+def _unify_spelling(records: list[dict], fields: list[str]) -> list[dict]:
+    """'Poco' and 'POCO' become one spelling (the most common one, ties: first seen)."""
+    out = [dict(r) for r in records]
+    for field in fields:
+        forms: dict[str, Counter] = {}
+        for r in out:
+            v = r.get(field)
+            if isinstance(v, str) and v.strip():
+                forms.setdefault(norm(v), Counter())[v] += 1
+        best = {k: max(c, key=lambda v: (c[v], -list(c).index(v))) for k, c in forms.items() if len(c) > 1}
+        if best:
+            for r in out:
+                v = r.get(field)
+                if isinstance(v, str) and norm(v) in best:
+                    r[field] = best[norm(v)]
+    return out
+
+
 def _date_precision(value: str) -> int:
     if len(value) == 10:
         return 3
@@ -43,6 +61,8 @@ def _date_precision(value: str) -> int:
 
 def merge_records(records: list[dict], plan: ResearchPlan) -> list[dict]:
     key_fields = plan.key_fields or plan.field_names[:1]
+    date_fields = {f.name for f in plan.fields if f.type == "date"}
+    records = _unify_spelling(records, [f for f in plan.field_names if f not in date_fields])
     groups: dict[tuple, list[dict]] = {}
     for rec in records:
         rec = _strip_key_prefixes(rec, key_fields)
@@ -50,7 +70,6 @@ def merge_records(records: list[dict], plan: ResearchPlan) -> list[dict]:
         if key is not None:
             groups.setdefault(key, []).append(rec)
 
-    date_fields = {f.name for f in plan.fields if f.type == "date"}
     rows: list[dict] = []
     for group in groups.values():
         row: dict = {}

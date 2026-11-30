@@ -37,7 +37,7 @@ result.to_dataframe(); result.research_report; result.sources
 | Search | DuckDuckGo default (`ddgs`, region `us-en`), plus SearxNG, Brave (`BRAVE_API_KEY`), Tavily (`TAVILY_API_KEY`) |
 | Fetching | `fetcher="auto"`: httpx with an honest User-Agent; empty or 403 pages retried with Crawl4AI if installed; robots.txt never bypassed |
 | Columns | Planner infers them; user can force `fields=[...]`, `FieldSpec`s or a pydantic model; the user wins |
-| Strictness | Drop unproven rows by default; `strict=False` keeps them flagged |
+| Strictness | Drop unproven rows by default; `strict=False` keeps them flagged. Topic check (2026-11-30) may drop off-topic rows, never adds |
 | Autonomous stop | `max_sources`, `max_iterations`, `target_rows`, `time_limit`, coverage gaps override an over-confident LLM |
 | Language | Queries in Macedonian (any language) accepted; search adds local-language queries |
 | Recipes | `products-release-dates`, `papers`, `companies`; `register_recipe()` for more |
@@ -88,6 +88,10 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | `DNSError ... wt.wikipedia.org` | ddgs used region `wt-wt`, its Wikipedia engine took `wt` as a language | default region is now `us-en` |
 | Many `HTTP 403` (Wikipedia etc.) | User-Agent looked like a disguised browser bot | honest UA with contact URL; install Crawl4AI for sites that block all scripts |
 | Searches for "item release date …" returned video games | LLM was down, fallback plan used the whole query and `entity="item"` | fallback now extracts the topic ("smartphones commercially released") |
+| Run takes 30–40 min, `Ollama timed out after 300s` on big tables (2026-11-30) | qwen3:4b writes long answers for 6000-char chunks | chunks are now 3500 chars, read 2 at a time; a chunk that times out (180 s) is split in half and retried |
+| Rows that are not the asked-for thing (GTA VI, GPT-6.2 from a tech-news page) | grounding only checks the quote is on the page | topic check (`topic_check=True`, default): one LLM call per page asks "is each item a <entity>?"; it can only drop rows |
+| `Poco` and `POCO` as two spellings | casing from different pages | merge uses the most common spelling |
+| DuckDuckGo `No results found` for long queries | over-specific query | an empty search is retried once with a short version (topic + year) |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 
 ## Working rules for Claude

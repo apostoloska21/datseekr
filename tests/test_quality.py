@@ -1,0 +1,128 @@
+"""Fixes from the first successful real run (2026-11-30): speed, off-topic rows, spelling, empty searches."""
+
+import json
+
+from datseekr.agents.researcher import shorten_query
+from datseekr.llm.base import BaseLLM, LLMError, LLMTimeout
+from datseekr.schemas.models import Page, ResearchPlan
+from datseekr.scraping.extractor import Extractor
+from datseekr.validation.deduplication import merge_records
+from datseekr.validation.relevance import RelevanceFilter
+from tests.conftest import PLAN, FakeSearch
+from tests.test_pipeline import QUERY, make, models
+
+PLAN_OBJ = ResearchPlan(**{k: v for k, v in PLAN.items() if k not in {"start_year", "end_year"}},
+                        date_range=(2020, 2026))
+
+
+# ------------------------------------------------------------------ 2. topic check
+
+def _with_google(**kw):
+    from tests.conftest import FakeLLM
+    plan = {**PLAN, "search_queries": [*PLAN["search_queries"], "google pixel release dates"]}
+    return make("ai", llm=FakeLLM(plan=plan), **kw).scrape(QUERY)
+
+
+def test_off_topic_rows_are_dropped_by_topic_check():
+    result = _with_google()
+    got = models(result)
+    assert ("Google", "Pixel 5") in got
+    assert ("Rockstar Games", "GTA VI") not in got
+    assert result.metadata["validation"]["dropped_off_topic"] == 1
+    assert "topic check" in result.research_report
+
+
+def test_topic_check_can_be_turned_off():
+    result = _with_google(topic_check=False)
+    assert ("Rockstar Games", "GTA VI") in models(result)  # grounded on the page, so only the topic check stops it
+
+
+class _BrokenLLM(BaseLLM):
+    async def acomplete(self, prompt, *, system=None, json_schema=None):
+        raise LLMError("down")
+
+
+async def test_topic_check_keeps_rows_when_llm_fails():
+    rows = [{"brand": "Apple", "model": "iPhone 12", "evidence": "x"}]
+    kept, dropped = await RelevanceFilter(_BrokenLLM("m")).afilter(rows, PLAN_OBJ)
+    assert kept == rows and dropped == []
+
+
+# ------------------------------------------------------------------ 1. speed: chunking + timeout split
+
+class _SlowOnLongChunks(BaseLLM):
+    """Times out when a chunk is long, answers on short ones (like qwen3:4b on a big Wikipedia table)."""
+
+    def __init__(self, limit):
+        super().__init__("slow")
+        self.limit = limit
+        self.sizes = []
+
+    async def acomplete(self, prompt, *, system=None, json_schema=None):
+        text = prompt.split('PAGE TEXT:\n"""\n', 1)[1]
+        self.sizes.append(len(text))
+        if len(text) > self.limit:
+            raise LLMTimeout("timed out")
+        rows = [{"brand": "Samsung", "model": line.split(" |")[0], "announcement_date": None,
+                 "release_date": None, "release_country": None, "evidence": line}
+                for line in text.splitlines() if line.startswith("Galaxy")]
+        return json.dumps({"records": rows})
+
+
+async def test_timed_out_chunk_is_split_and_retried():
+    text = "\n".join(f"Galaxy A{i} | 2021 | Worldwide" for i in range(120))  # ~3.5k chars
+    llm = _SlowOnLongChunks(limit=2500)
+    ex = Extractor(llm, chunk_chars=6000)
+    recs = await ex.aextract(Page(url="https://x.com/a", text=text), PLAN_OBJ)
+    assert ex.timeouts == 1
+    assert {r["model"] for r in recs} >= {"Galaxy A0", "Galaxy A119"}  # nothing lost from either half
+
+
+async def test_default_chunks_are_small():
+    text = "\n".join(f"Galaxy A{i} | 2021 | Worldwide" for i in range(400))
+    llm = _SlowOnLongChunks(limit=10_000)
+    await Extractor(llm).aextract(Page(url="https://x.com/a", text=text), PLAN_OBJ)
+    assert max(llm.sizes) <= 3500 and len(llm.sizes) > 1
+
+
+# ------------------------------------------------------------------ 3. spelling
+
+def test_same_name_different_case_is_one_spelling():
+    base = {"announcement_date": None, "release_date": None, "release_country": None, "evidence": "e"}
+    recs = [
+        {**base, "brand": "POCO", "model": "F5", "source_url": "https://a.com"},
+        {**base, "brand": "Poco", "model": "X6", "source_url": "https://b.com"},
+        {**base, "brand": "Poco", "model": "f5", "source_url": "https://c.com"},
+    ]
+    rows = merge_records(recs, PLAN_OBJ)
+    assert {r["brand"] for r in rows} == {"Poco"}
+    f5 = next(r for r in rows if r["model"].lower() == "f5")
+    assert f5["n_sources"] == 2
+
+
+# ------------------------------------------------------------------ 4. empty search results
+
+def test_shorten_query():
+    long = QUERY.strip() + " 2021"
+    assert shorten_query(long) == "smartphones commercially released 2021"
+    assert shorten_query("samsung phones 2021") is None
+
+
+class _EmptyForLongQueries(FakeSearch):
+    async def asearch(self, query, max_results=10):
+        if len(query.split()) > 8:
+            self.queries.append(query)
+            return []
+        return await super().asearch(query, max_results)
+
+
+def test_empty_search_is_retried_with_short_query():
+    from datseekr import WebScout
+    from tests.conftest import TODAY, FakeFetcher, FakeLLM
+
+    plan = {**PLAN, "search_queries": ["Find every smartphone commercially released in the world between 2020 and 2026"]}
+    search = _EmptyForLongQueries()
+    scout = WebScout(mode="ai", llm=FakeLLM(plan=plan), search=search, fetcher=FakeFetcher(), today=TODAY)
+    result = scout.scrape(QUERY)
+    assert any(len(q.split()) <= 8 for q in search.queries)
+    assert result.data  # the short query found the phone pages
