@@ -18,6 +18,7 @@ scout = WebScout(
     mode="ai",                  # start with one fast pass; then try "autonomous"
     llm="ollama",
     model="qwen3:4b",
+    speed="fast",               # ~30 min; "thorough" = more rows, slower (304 rows in 80 min on a laptop)
     preferred_domains=["gsmarena.com", "wikipedia.org", "phonearena.com"],
     verbose=True,
 )

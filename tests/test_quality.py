@@ -185,3 +185,42 @@ def test_module_level_scrape_shortcut():
     result = datseekr.scrape(QUERY, mode="autonomous", llm=FakeLLM(), search=FakeSearch(),
                              fetcher=FakeFetcher(), today=TODAY)
     assert result.metadata["mode"] == "autonomous" and result.data
+
+
+# ------------------------------------------------------------------ speed option and brand names (2026-12-03)
+
+def test_speed_presets():
+    import pytest as _pytest
+
+    fast = make("ai").scrape(QUERY)
+    assert fast.metadata["speed"] == "fast" and fast.metadata["time_limit_s"] == 1800
+    thorough = make("ai", speed="thorough").scrape(QUERY)
+    assert thorough.metadata["speed"] == "thorough" and thorough.metadata["time_limit_s"] is None
+    assert make("ai").scrape(QUERY, speed="thorough", time_limit=60).metadata["time_limit_s"] == 60
+    with _pytest.raises(ValueError):
+        make("ai", speed="turbo")
+
+
+async def test_fast_reads_fewer_chunks_per_page():
+    text = "\n".join(f"Galaxy A{i} | 2021 | Worldwide" for i in range(400))
+    llm = _SlowOnLongChunks(limit=10_000)
+    await Extractor(llm, max_chunks_per_page=3).aextract(Page(url="https://x.com/a", text=text), PLAN_OBJ)
+    assert len(llm.sizes) == 3
+
+
+def test_company_suffixes_are_unified_but_product_names_are_not():
+    base = {"announcement_date": None, "release_date": None, "release_country": None, "evidence": "e"}
+    recs = [{**base, "brand": "Motorola Mobility", "model": f"Edge {i}", "source_url": "https://a.com"} for i in range(3)]
+    recs += [{**base, "brand": "Motorola", "model": "Razr 50", "source_url": "https://b.com"},
+             {**base, "brand": "Samsung", "model": "Galaxy S21", "source_url": "https://b.com"},
+             {**base, "brand": "Samsung", "model": "Galaxy S21 Ultra", "source_url": "https://b.com"}]
+    rows = merge_records(recs, PLAN_OBJ)
+    assert {r["brand"] for r in rows} == {"Motorola Mobility", "Samsung"}
+    assert {r["model"] for r in rows} >= {"Galaxy S21", "Galaxy S21 Ultra"}
+
+
+def test_prompt_asks_for_company_and_one_item_per_record():
+    from datseekr.scraping.extractor import extraction_prompt
+
+    prompt = extraction_prompt(PLAN_OBJ, Page(url="https://x.com", text="t"), "t")
+    assert "never a product line" in prompt and "One record per item" in prompt

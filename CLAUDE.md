@@ -42,6 +42,7 @@ result.to_dataframe(); result.research_report; result.sources
 | Language | Queries in Macedonian (any language) accepted; search adds local-language queries |
 | Recipes | `products-release-dates`, `papers`, `companies`; `register_recipe()` for more |
 | Output | Every run auto-saves `data.csv`, `data.json`, `report.md` to `output/<date>_<topic>/` (`autosave=False` to disable); `result.save("x.csv")` with a bare name also goes to `output/` |
+| Speed (2026-12-03) | `speed="fast"` default (≤3 chunks/page, 30 min `time_limit`), `speed="thorough"` (≤8 chunks/page, no limit); explicit `time_limit` wins |
 | License | MIT; respect robots.txt and rate-limit |
 
 ## Layout
@@ -91,6 +92,7 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | Run takes 30–40 min, `Ollama timed out after 300s` on big tables (2026-11-30) | qwen3:4b writes long answers for 6000-char chunks | chunks are now 3500 chars; a chunk that times out (300 s) is split in half and retried. Keep ONE LLM call at a time on a laptop: 2 parallel calls made the 2026-11-30 run slower (60+ min, 12 timeouts) |
 | Rows that are not the asked-for thing (GTA VI, GPT-6.2 from a tech-news page) | grounding only checks the quote is on the page | optional topic check (`topic_check=True`, OFF by default): one LLM call per page asks "is each item a <entity>?"; report lists every removed row. With qwen3:4b it removed 147 rows on 2026-12-03, incl. all 71 Wikipedia iPhones, ROG Phones, Galaxy S22: too unreliable on small models. Needs a better design before turning on by default |
 | `Poco` and `POCO` as two spellings | casing from different pages | merge uses the most common spelling |
+| Brand "iPhone"/"Galaxy S" instead of Apple/Samsung; "Motorola Mobility" vs "Motorola"; several models in one row | small model copies product lines and grouped lines | prompt asks for company names and one record per item; merge unifies company suffixes (Inc, Mobility, Electronics…) on the first key field only |
 | DuckDuckGo `No results found` | ddgs `backend="auto"` returns nothing for queries other engines answer | empty result is retried with `backend="google,yahoo"`, then with a short query (topic + year) |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 

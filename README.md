@@ -111,6 +111,7 @@ WebScout(
     max_sources=20, max_iterations=4,
     preferred_domains=[...], blocked_domains=[...],
     strict=True,              # drop rows whose evidence is not on the page; False = keep with verified=False
+    speed="fast" | "thorough",  # fast: up to 3 chunks/page, 30 min limit; thorough: up to 8, no limit
     topic_check=False,        # True: LLM drops rows that are on the page but not what you asked for (can only remove;
                               # small models like qwen3:4b also remove real items, so it is off by default)
     respect_robots=True,      # honour robots.txt
