@@ -24,7 +24,7 @@ def _with_google(**kw):
 
 
 def test_off_topic_rows_are_dropped_by_topic_check():
-    result = _with_google()
+    result = _with_google(topic_check=True)
     got = models(result)
     assert ("Google", "Pixel 5") in got
     assert ("Rockstar Games", "GTA VI") not in got
@@ -32,8 +32,8 @@ def test_off_topic_rows_are_dropped_by_topic_check():
     assert "topic check" in result.research_report
 
 
-def test_topic_check_can_be_turned_off():
-    result = _with_google(topic_check=False)
+def test_topic_check_is_off_by_default():
+    result = _with_google()
     assert ("Rockstar Games", "GTA VI") in models(result)  # grounded on the page, so only the topic check stops it
 
 
@@ -131,7 +131,7 @@ def test_empty_search_is_retried_with_short_query():
 # ------------------------------------------------------------------ follow-ups from the PR #2 real run (2026-12-03)
 
 def test_topic_check_report_names_removed_rows():
-    result = _with_google()
+    result = _with_google(topic_check=True)
     assert result.metadata["off_topic"] == [
         {"item": "Rockstar Games GTA VI", "source_url": "https://blog.example.com/google-pixel"}]
     assert "Rockstar Games GTA VI" in result.research_report

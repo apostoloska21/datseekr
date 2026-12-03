@@ -104,7 +104,7 @@ class WebScout:
         max_queries: int = 6,
         results_per_query: int = 10,
         strict: bool = True,
-        topic_check: bool = True,
+        topic_check: bool = False,  # opt-in: with qwen3:4b it removed real phones (2026-12-03 run)
         respect_robots: bool = True,
         preferred_domains: list[str] | None = None,
         blocked_domains: list[str] | None = None,
