@@ -122,6 +122,7 @@ scout.scrape(query, mode=None, max_sources=None, output="json"|"csv"|"dataframe"
              max_iterations=None, target_rows=None, time_limit=None)
 await scout.ascrape(...)      # async version
 WebScout.scrape(query, mode="ai", model="qwen3:4b")   # one-off call without creating an instance
+datseekr.scrape(query, mode="autonomous")              # same, shortest form (import datseekr)
 ```
 
 `scrape()` works in scripts and inside Jupyter notebooks.

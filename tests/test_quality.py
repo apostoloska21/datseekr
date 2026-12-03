@@ -176,3 +176,12 @@ async def test_duckduckgo_retries_empty_result_with_other_engines():
     hits = await ddg.asearch("phones 2021")
     assert ddg.backends == ["auto", "google,yahoo"]
     assert [h.url for h in hits] == ["https://a.com/x"]
+
+
+def test_module_level_scrape_shortcut():
+    import datseekr
+    from tests.conftest import TODAY, FakeFetcher, FakeLLM
+
+    result = datseekr.scrape(QUERY, mode="autonomous", llm=FakeLLM(), search=FakeSearch(),
+                             fetcher=FakeFetcher(), today=TODAY)
+    assert result.metadata["mode"] == "autonomous" and result.data
