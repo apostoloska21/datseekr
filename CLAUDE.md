@@ -94,6 +94,9 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | `Poco` and `POCO` as two spellings | casing from different pages | merge uses the most common spelling |
 | Brand "iPhone"/"Galaxy S" instead of Apple/Samsung; "Motorola Mobility" vs "Motorola"; several models in one row | small model copies product lines and grouped lines | prompt asks for company names and one record per item; merge unifies company suffixes (Inc, Mobility, Electronics…) on the first key field only |
 | DuckDuckGo `No results found` | ddgs `backend="auto"` returns nothing for queries other engines answer | empty result is retried with `backend="google,yahoo"`, then with a short query (topic + year) |
+| `speed="fast"` run took 44 min despite the 30 min limit (2026-12-03) | pages are queued together, the deadline was checked only when queued | extractor checks the deadline when each chunk's turn comes; `metadata["chunks_skipped_time_limit"]` |
+| 95 rows like brand "AEG" + model "AEG" from "List of mobile phone brands" | a list of groups, not items | validator drops rows whose key fields are all the same name (`dropped_key_repeated`) |
+| Still open (2026-12-03): brand "iPhone"/"Galaxy S" from mobileburn.com; "Redmi K60/Pro", "Pixel 11 Series (…)" in one row | page itself writes it that way; prompt rules not enough for qwen3:4b | needs a design; do not guess the company from memory |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 
 ## Working rules for Claude

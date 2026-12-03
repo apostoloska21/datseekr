@@ -48,6 +48,7 @@ class ResearchEngine:
         self.strict = strict
         self.today = today
         self.deadline = deadline  # time.monotonic() value; None = no time limit
+        self.extractor.deadline = deadline
         self.relevance = relevance  # optional topic check; it can only drop rows
         # run state
         self.sources: dict[str, Source] = {}

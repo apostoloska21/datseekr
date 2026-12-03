@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 
 from bs4 import BeautifulSoup
 
@@ -159,6 +160,8 @@ class Extractor:
         self.min_split_chars = min_split_chars
         self._sem = asyncio.Semaphore(concurrency)
         self.timeouts = 0
+        self.deadline: float | None = None  # time.monotonic(); set by the engine for time_limit
+        self.skipped_chunks = 0
 
     def select_chunks(self, page: Page, plan: ResearchPlan) -> list[str]:
         chunks = chunk_text(page.text, self.chunk_chars)
@@ -172,6 +175,11 @@ class Extractor:
                              split_ok: bool = True) -> list[dict]:
         try:
             async with self._sem:
+                # Pages are queued all at once, so the time limit must be checked when a chunk's turn
+                # comes, not when the page was queued.
+                if self.deadline is not None and time.monotonic() >= self.deadline:
+                    self.skipped_chunks += 1
+                    return []
                 data = await self.llm.ajson(extraction_prompt(plan, page, chunk), system=EXTRACT_SYSTEM,
                                             json_schema=schema)
         except LLMTimeout as exc:

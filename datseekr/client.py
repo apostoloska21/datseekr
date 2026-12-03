@@ -255,6 +255,7 @@ class WebScout:
             "speed": speed,
             "time_limit_s": time_limit,
             "time_limit_hit": engine.deadline_passed(),
+            "chunks_skipped_time_limit": engine.extractor.skipped_chunks,
             "queries": list(engine.queries_done),
             "sources_considered": len(sources),
             "pages_read": sum(s.status == "ok" for s in sources),

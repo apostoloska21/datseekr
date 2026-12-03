@@ -8,7 +8,7 @@ from datseekr.schemas.models import Page, ResearchPlan
 from datseekr.scraping.extractor import Extractor
 from datseekr.validation.deduplication import merge_records
 from datseekr.validation.relevance import RelevanceFilter
-from tests.conftest import PLAN, FakeSearch
+from tests.conftest import PLAN, TODAY, FakeSearch
 from tests.test_pipeline import QUERY, make, models
 
 PLAN_OBJ = ResearchPlan(**{k: v for k, v in PLAN.items() if k not in {"start_year", "end_year"}},
@@ -224,3 +224,31 @@ def test_prompt_asks_for_company_and_one_item_per_record():
 
     prompt = extraction_prompt(PLAN_OBJ, Page(url="https://x.com", text="t"), "t")
     assert "never a product line" in prompt and "One record per item" in prompt
+
+
+# ------------------------------------------------------------------ PR #4 real run (2026-12-03): 44 min with a 30 min limit
+
+async def test_time_limit_is_checked_per_chunk():
+    import time
+
+    text = "\n".join(f"Galaxy A{i} | 2021 | Worldwide" for i in range(400))
+    llm = _SlowOnLongChunks(limit=10_000)
+    ex = Extractor(llm, max_chunks_per_page=3)
+    ex.deadline = time.monotonic() - 1  # already passed while the page waited in the queue
+    assert await ex.aextract(Page(url="https://x.com/a", text=text), PLAN_OBJ) == []
+    assert llm.sizes == [] and ex.skipped_chunks == 3
+
+
+def test_rows_where_brand_equals_model_are_dropped():
+    from datseekr.validation.validator import Validator
+
+    page = Page(url="https://w.org/brands", text="AEG | Germany\nApple iPhone 12 | released October 23, 2020")
+    recs = [
+        {"brand": "AEG", "model": "AEG", "announcement_date": None, "release_date": None,
+         "release_country": "Germany", "evidence": "AEG | Germany", "source_url": page.url},
+        {"brand": "Apple", "model": "iPhone 12", "announcement_date": None, "release_date": "October 23, 2020",
+         "release_country": None, "evidence": "Apple iPhone 12 | released October 23, 2020", "source_url": page.url},
+    ]
+    kept, report = Validator(PLAN_OBJ, today=TODAY).validate(recs, {page.url: page})
+    assert [r["model"] for r in kept] == ["iPhone 12"]
+    assert report["dropped_key_repeated"] == 1
