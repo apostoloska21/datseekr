@@ -31,12 +31,12 @@ class DuckDuckGoSearch(SearchBackend):
     name = "duckduckgo"
 
     def __init__(self, region: str = "us-en", safesearch: str = "moderate", backend: str = "auto", delay: float = 1.5,
-                 fallback_backend: str | None = "google,yahoo"):
+                 fallback_backend: str | None = "yahoo,brave,startpage"):
         self.region = region
         self.safesearch = safesearch
         self.backend = backend
         # backend="auto" sometimes answers "No results found" for queries that other engines answer
-        # (seen on 4 of 6 queries on 2026-11-30); one retry with these engines fixes it.
+        # (seen on 4 of 6 queries on 2026-11-30); one retry with these engines fixes it. (ddgs 9 on macOS has no google backend.)
         self.fallback_backend = fallback_backend
         self.delay = delay
         self._lock = asyncio.Lock()

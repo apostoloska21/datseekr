@@ -81,6 +81,17 @@ _SERIES = re.compile(r"^(?P<base>.+?)\s+series\s*\((?P<variants>[^)]+)\)\s*$", r
 _SLASH = re.compile(r"^(?P<base>[^/]+?)(?P<rest>(?:\s*/\s*[^/\s][^/]{0,15}){1,5})$")
 
 
+def _join_variant(base: str, variant: str) -> str:
+    """'Redmi K70' + 'K70E' -> 'Redmi K70E' (the variant is a full model code: replace the last word);
+    'Redmi K60' + 'Pro' -> 'Redmi K60 Pro'."""
+    head, _, last = base.rpartition(" ")
+    first = variant.split()[0]
+    lead = re.match(r"[A-Za-z]+", last)
+    if head and lead and re.search(r"\d", first) and first.lower().startswith(lead.group(0).lower()):
+        return f"{head} {variant}"
+    return f"{base} {variant}"
+
+
 def split_variants(name: str) -> list[str]:
     """One row per item: 'K60/Pro' -> ['K60', 'K60 Pro']; 'Pixel 11 Series (Base, Pro, Pro XL)' ->
     ['Pixel 11', 'Pixel 11 Pro', 'Pixel 11 Pro XL']. Every word comes from the original name."""
@@ -96,8 +107,10 @@ def split_variants(name: str) -> list[str]:
     # Only versioned names ("K60/Pro"): leaves "AC/DC", "TCP/IP" and "5/6" alone.
     if m and re.search(r"\d", m["base"]) and " " in m["base"].strip() and not re.search(r"\b\d+/\d+\b", name):
         base = m["base"].strip()
+        if "(" in base:  # "Note 13 5G (China)/Pro 5G": too ambiguous to split safely
+            return [name]
         variants = [v.strip() for v in m["rest"].split("/") if v.strip()]
-        return list(dict.fromkeys([base, *(f"{base} {v}" for v in variants)]))
+        return list(dict.fromkeys([base, *(_join_variant(base, v) for v in variants)]))
     return [name]
 
 

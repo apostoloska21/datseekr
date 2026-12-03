@@ -174,7 +174,7 @@ async def test_duckduckgo_retries_empty_result_with_other_engines():
 
     ddg = _Ddg()
     hits = await ddg.asearch("phones 2021")
-    assert ddg.backends == ["auto", "google,yahoo"]
+    assert ddg.backends == ["auto", "yahoo,brave,startpage"]
     assert [h.url for h in hits] == ["https://a.com/x"]
 
 
@@ -266,7 +266,8 @@ def test_variant_lists_become_one_row_each():
 
     assert split_variants("Redmi K60/Pro") == ["Redmi K60", "Redmi K60 Pro"]
     assert split_variants("Pixel 11 Series (Base, Pro, Pro XL)") == ["Pixel 11", "Pixel 11 Pro", "Pixel 11 Pro XL"]
-    for keep in ("AC/DC", "Z Flip 5/6", "Galaxy S26 Series", "Phone (3a)"):
+    assert split_variants("Redmi K70/K70E/Pro") == ["Redmi K70", "Redmi K70E", "Redmi K70 Pro"]
+    for keep in ("AC/DC", "Z Flip 5/6", "Galaxy S26 Series", "Phone (3a)", "Redmi Note 13 5G (China)/Pro 5G"):
         assert split_variants(keep) == [keep]
     rows = merge_records([_row("Xiaomi", "Redmi K60/Pro")], PLAN_OBJ)
     assert sorted(r["model"] for r in rows) == ["Redmi K60", "Redmi K60 Pro"]
