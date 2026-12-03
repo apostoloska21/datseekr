@@ -19,7 +19,7 @@ class OpenAICompatibleLLM(BaseLLM):
         base_url: str | None = None,
         api_key: str | None = None,
         temperature: float = 0.0,
-        timeout: float = 180.0,
+        timeout: float = 300.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         super().__init__(model, temperature)

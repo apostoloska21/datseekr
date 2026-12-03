@@ -37,21 +37,22 @@ _SCHEMA = {
 }
 
 
-def _label(record: dict, plan: ResearchPlan) -> str:
+def item_name(record: dict, plan: ResearchPlan) -> str:
+    """Only the identifying fields ("Apple iPhone 12 Pro"). The evidence line is left out: the name is
+    enough to tell a phone from a video game, and long spec-table lines only confuse small models."""
     keys = plan.key_fields or plan.field_names[:1]
-    name = " | ".join(str(record.get(k)) for k in keys if record.get(k))
-    evidence = " ".join((record.get("evidence") or "").split())[:160]
-    return f"{name}  (page says: \"{evidence}\")"
+    return " ".join(str(record.get(k)) for k in keys if record.get(k))
 
 
 def relevance_prompt(records: list[dict], plan: ResearchPlan) -> str:
-    lines = "\n".join(f"{i}. {_label(r, plan)}" for i, r in enumerate(records))
+    lines = "\n".join(f"{i}. {item_name(r, plan)}" for i, r in enumerate(records))
     return f"""Research goal: {plan.intent}
 Each row of the result must be one: {plan.entity}
 
-For every item below answer match=true if it is a {plan.entity}, and match=false if it is something
-else (for example a video game, an AI model, a chip, a company, a film or a news headline when the goal
-asks for {plan.entity}). Answer for every index.
+For every item below answer match=false ONLY if it is clearly something else (for example a video
+game, an AI model, a chip, a film or a news headline when the goal asks for {plan.entity}).
+Variants, editions, versions and sizes of a {plan.entity} are still a {plan.entity}: match=true.
+If you are not sure, answer match=true. Answer for every index.
 
 Items:
 {lines}

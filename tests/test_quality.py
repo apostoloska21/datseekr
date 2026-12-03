@@ -126,3 +126,53 @@ def test_empty_search_is_retried_with_short_query():
     result = scout.scrape(QUERY)
     assert any(len(q.split()) <= 8 for q in search.queries)
     assert result.data  # the short query found the phone pages
+
+
+# ------------------------------------------------------------------ follow-ups from the PR #2 real run (2026-12-03)
+
+def test_topic_check_report_names_removed_rows():
+    result = _with_google()
+    assert result.metadata["off_topic"] == [
+        {"item": "Rockstar Games GTA VI", "source_url": "https://blog.example.com/google-pixel"}]
+    assert "Rockstar Games GTA VI" in result.research_report
+
+
+def test_topic_check_prompt_uses_names_only():
+    from datseekr.validation.relevance import relevance_prompt
+
+    rows = [{"brand": "Apple", "model": "iPhone 12 Pro", "evidence": "iPhone 12 Pro | A14 | 6 GB | 2020"}]
+    prompt = relevance_prompt(rows, PLAN_OBJ)
+    assert "0. Apple iPhone 12 Pro" in prompt and "A14" not in prompt
+    assert "not sure, answer match=true" in prompt
+
+
+def test_one_llm_call_at_a_time_and_long_timeout_by_default():
+    from datseekr.llm.ollama import OllamaLLM
+
+    assert Extractor(_BrokenLLM("m"))._sem._value == 1
+    assert OllamaLLM().timeout == 300
+
+
+def test_shorten_query_keeps_list_of():
+    assert shorten_query("list of smartphones by brand and release year 2020-2026") == \
+        "list of smartphones by brand and 2026"
+
+
+async def test_duckduckgo_retries_empty_result_with_other_engines():
+    from datseekr.discovery.search import DuckDuckGoSearch
+
+    class _Ddg(DuckDuckGoSearch):
+        def __init__(self):
+            super().__init__(delay=0)
+            self.backends = []
+
+        def _ddgs_text(self, query, max_results, backend):
+            self.backends.append(backend)
+            if backend == "auto":
+                raise RuntimeError("No results found.")
+            return [{"href": "https://a.com/x", "title": "A", "body": "b"}]
+
+    ddg = _Ddg()
+    hits = await ddg.asearch("phones 2021")
+    assert ddg.backends == ["auto", "google,yahoo"]
+    assert [h.url for h in hits] == ["https://a.com/x"]

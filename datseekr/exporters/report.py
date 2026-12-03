@@ -56,6 +56,11 @@ def build_report(*, query: str, mode: str, plan: ResearchPlan, iterations: list[
     for key, label in _REASONS.items():
         if validation.get(key):
             lines.append(f"- {label}: {validation[key]}")
+    off_topic = metadata.get("off_topic") or []
+    if off_topic:
+        lines += ["", f"<details><summary>{len(off_topic)} rows removed by the topic check</summary>", ""]
+        lines += [f"- {o['item']} — {o['source_url']}" for o in off_topic]
+        lines += ["", "</details>"]
     lines.append("")
 
     used = sorted((s for s in sources if s.records_kept), key=lambda s: -s.records_kept)

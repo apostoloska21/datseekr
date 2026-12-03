@@ -28,7 +28,7 @@ from .recipes import Recipe, apply_overrides, fields_from_schema, get_recipe
 from .schemas.models import FieldSpec
 from .scraping.crawler import BaseFetcher, get_fetcher
 from .scraping.extractor import Extractor
-from .validation.relevance import RelevanceFilter
+from .validation.relevance import RelevanceFilter, item_name
 
 log = logging.getLogger("datseekr")
 MODES = {"ai", "autonomous"}
@@ -240,6 +240,7 @@ class WebScout:
             "pages_failed": sum(s.status in {"failed", "blocked"} for s in sources),
             "rows": len(engine.rows),
             "validation": engine.validation_report,
+            "off_topic": [{"item": item_name(r, plan), "source_url": r.get("source_url")} for r in engine.off_topic],
             "iteration_log": [it.model_dump(mode="json") for it in iterations],
         }
         report = build_report(query=query, mode=mode, plan=plan, iterations=iterations, sources=sources,

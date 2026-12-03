@@ -164,7 +164,7 @@ class Planner:
         )
 
 
-_LEAD = re.compile(r"^(please\s+)?(find|search( for)?|list|get|give me|show( me)?|collect|research)\s+", re.I)
+_LEAD = re.compile(r"^(please\s+)?(find|search( for)?|list(?!\s+of\b)|get|give me|show( me)?|collect|research)\s+", re.I)
 _YEARS_SPAN = re.compile(r"\b(between|from|in|during|since)?\s*(19|20)\d{2}(\s*(and|to|-|–)\s*(19|20)\d{2})?\b", re.I)
 
 

@@ -88,10 +88,10 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | `DNSError ... wt.wikipedia.org` | ddgs used region `wt-wt`, its Wikipedia engine took `wt` as a language | default region is now `us-en` |
 | Many `HTTP 403` (Wikipedia etc.) | User-Agent looked like a disguised browser bot | honest UA with contact URL; install Crawl4AI for sites that block all scripts |
 | Searches for "item release date …" returned video games | LLM was down, fallback plan used the whole query and `entity="item"` | fallback now extracts the topic ("smartphones commercially released") |
-| Run takes 30–40 min, `Ollama timed out after 300s` on big tables (2026-11-30) | qwen3:4b writes long answers for 6000-char chunks | chunks are now 3500 chars, read 2 at a time; a chunk that times out (180 s) is split in half and retried |
-| Rows that are not the asked-for thing (GTA VI, GPT-6.2 from a tech-news page) | grounding only checks the quote is on the page | topic check (`topic_check=True`, default): one LLM call per page asks "is each item a <entity>?"; it can only drop rows |
+| Run takes 30–40 min, `Ollama timed out after 300s` on big tables (2026-11-30) | qwen3:4b writes long answers for 6000-char chunks | chunks are now 3500 chars; a chunk that times out (300 s) is split in half and retried. Keep ONE LLM call at a time on a laptop: 2 parallel calls made the 2026-11-30 run slower (60+ min, 12 timeouts) |
+| Rows that are not the asked-for thing (GTA VI, GPT-6.2 from a tech-news page) | grounding only checks the quote is on the page | topic check (`topic_check=True`, default): one LLM call per page asks "is each item a <entity>?" using names only, "if unsure: yes"; it can only drop rows; report lists every removed row. With evidence in the prompt it wrongly dropped 31 real iPhones |
 | `Poco` and `POCO` as two spellings | casing from different pages | merge uses the most common spelling |
-| DuckDuckGo `No results found` for long queries | over-specific query | an empty search is retried once with a short version (topic + year) |
+| DuckDuckGo `No results found` | ddgs `backend="auto"` returns nothing for queries other engines answer | empty result is retried with `backend="google,yahoo"`, then with a short query (topic + year) |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 
 ## Working rules for Claude

@@ -142,10 +142,13 @@ PAGE TEXT:
 
 class Extractor:
     """Reads page text with the LLM. Long pages are split into small chunks (short LLM answers are
-    fast and rarely time out); a chunk that still times out is split in half and retried once."""
+    fast and rarely time out); a chunk that still times out is split in half and retried once.
+
+    concurrency=1 by default: a local Ollama on one laptop GPU gets slower, not faster, with parallel
+    requests (measured on the first real runs, 2026-11-30). Raise it for a server with several GPUs."""
 
     def __init__(self, llm: BaseLLM, *, chunk_chars: int = 3500, max_chunks_per_page: int = 8,
-                 concurrency: int = 2, min_split_chars: int = 800):
+                 concurrency: int = 1, min_split_chars: int = 800):
         self.llm = llm
         self.chunk_chars = chunk_chars
         self.max_chunks_per_page = max_chunks_per_page
