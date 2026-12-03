@@ -125,7 +125,12 @@ class Validator:
                     reject = "dropped_not_yet_released"
                     break
                 parsed = parse_date(raw)
-                out[name] = parsed.iso if parsed else raw
+                if parsed is None:
+                    # "March 11" (no year) or free text: not a usable date
+                    out[name] = None
+                    report["values_removed_not_a_date"] += 1
+                    continue
+                out[name] = parsed.iso
                 if name != self.plan.date_field or not parsed:
                     continue
                 if self.plan.date_range:

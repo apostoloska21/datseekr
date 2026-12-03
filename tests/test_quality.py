@@ -252,3 +252,41 @@ def test_rows_where_brand_equals_model_are_dropped():
     kept, report = Validator(PLAN_OBJ, today=TODAY).validate(recs, {page.url: page})
     assert [r["model"] for r in kept] == ["iPhone 12"]
     assert report["dropped_key_repeated"] == 1
+
+
+# ------------------------------------------------------------------ leftovers from the 2026-12-03 final run
+
+def _row(brand, model, url="https://a.com", release=None):
+    return {"brand": brand, "model": model, "announcement_date": None, "release_date": release,
+            "release_country": None, "evidence": "e", "source_url": url}
+
+
+def test_variant_lists_become_one_row_each():
+    from datseekr.validation.deduplication import split_variants
+
+    assert split_variants("Redmi K60/Pro") == ["Redmi K60", "Redmi K60 Pro"]
+    assert split_variants("Pixel 11 Series (Base, Pro, Pro XL)") == ["Pixel 11", "Pixel 11 Pro", "Pixel 11 Pro XL"]
+    for keep in ("AC/DC", "Z Flip 5/6", "Galaxy S26 Series", "Phone (3a)"):
+        assert split_variants(keep) == [keep]
+    rows = merge_records([_row("Xiaomi", "Redmi K60/Pro")], PLAN_OBJ)
+    assert sorted(r["model"] for r in rows) == ["Redmi K60", "Redmi K60 Pro"]
+
+
+def test_product_line_brand_is_relabelled_only_from_other_scraped_rows():
+    recs = [_row("Apple", "iPhone 12", "https://wiki.org"), _row("iPhone", "12", "https://mobileburn.com"),
+            _row("Samsung", "Galaxy S20", "https://wiki.org"), _row("Galaxy S", "S20", "https://mobileburn.com"),
+            _row("iPhone", "99", "https://mobileburn.com")]  # no other page names an "iPhone 99": left as is
+    rows = merge_records(recs, PLAN_OBJ)
+    got = {(r["brand"], r["model"]): r["n_sources"] for r in rows}
+    assert got[("Apple", "iPhone 12")] == 2 and got[("Samsung", "Galaxy S20")] == 2
+    assert ("iPhone", "99") in got
+
+
+def test_dates_without_year_are_blanked():
+    from datseekr.validation.validator import Validator
+
+    page = Page(url="https://x.com", text="Samsung Galaxy A55 | released March 11")
+    rec = {**_row("Samsung", "Galaxy A55", "https://x.com", release="March 11"),
+           "evidence": "Galaxy A55 | released March 11"}
+    kept, report = Validator(PLAN_OBJ, today=TODAY).validate([rec], {page.url: page})
+    assert kept[0]["release_date"] is None and report["values_removed_not_a_date"] == 1

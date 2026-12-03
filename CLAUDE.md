@@ -96,7 +96,9 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | DuckDuckGo `No results found` | ddgs `backend="auto"` returns nothing for queries other engines answer | empty result is retried with `backend="google,yahoo"`, then with a short query (topic + year) |
 | `speed="fast"` run took 44 min despite the 30 min limit (2026-12-03) | pages are queued together, the deadline was checked only when queued | extractor checks the deadline when each chunk's turn comes; `metadata["chunks_skipped_time_limit"]` |
 | 95 rows like brand "AEG" + model "AEG" from "List of mobile phone brands" | a list of groups, not items | validator drops rows whose key fields are all the same name (`dropped_key_repeated`) |
-| Still open (2026-12-03): brand "iPhone"/"Galaxy S" from mobileburn.com; "Redmi K60/Pro", "Pixel 11 Series (…)" in one row | page itself writes it that way; prompt rules not enough for qwen3:4b | needs a design; do not guess the company from memory |
+| brand "iPhone"/"Galaxy S" + model "12"/"S20" (mobileburn.com) | the page itself groups by product line | merge relabels to "Apple"/"iPhone 12" ONLY when another scraped row already has that brand+model; otherwise left as is (never guessed from memory) |
+| "Redmi K60/Pro", "Pixel 11 Series (Base, Pro, Pro XL)" in one row | page lists variants together | merge splits them into one row each (only versioned names with a digit; "AC/DC", "5/6", "Galaxy S26 Series" stay) |
+| Dates like "March 11" (no year) | page omits the year | validator blanks non-dates (`values_removed_not_a_date`), row kept |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 
 ## Working rules for Claude
