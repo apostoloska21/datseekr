@@ -51,6 +51,30 @@ def _unify_spelling(records: list[dict], fields: list[str]) -> list[dict]:
     return out
 
 
+_ORG_SUFFIXES = {"inc", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "plc", "gmbh", "ag",
+                 "sa", "group", "holdings", "electronics", "technologies", "technology", "mobility", "mobile",
+                 "international", "global"}
+
+
+def _unify_org_names(records: list[dict], field: str) -> list[dict]:
+    """'Motorola Mobility' and 'Motorola' become one name when the extra words are only company
+    suffixes (Inc, Ltd, Mobility, Electronics...). The most common spelling wins."""
+    counts: Counter = Counter(r[field] for r in records if isinstance(r.get(field), str) and r[field].strip())
+    base_of: dict[str, str] = {}
+    for v in counts:
+        toks = norm(v).split()
+        while len(toks) > 1 and toks[-1] in _ORG_SUFFIXES:
+            toks = toks[:-1]
+        base_of[v] = " ".join(toks)
+    groups: dict[str, list[str]] = {}
+    for v, b in base_of.items():
+        groups.setdefault(b, []).append(v)
+    best = {v: max(vs, key=lambda x: (counts[x], -len(x))) for vs in groups.values() if len(vs) > 1 for v in vs}
+    if not best:
+        return records
+    return [{**r, field: best.get(r.get(field), r.get(field))} for r in records]
+
+
 def _date_precision(value: str) -> int:
     if len(value) == 10:
         return 3
@@ -63,6 +87,8 @@ def merge_records(records: list[dict], plan: ResearchPlan) -> list[dict]:
     key_fields = plan.key_fields or plan.field_names[:1]
     date_fields = {f.name for f in plan.fields if f.type == "date"}
     records = _unify_spelling(records, [f for f in plan.field_names if f not in date_fields])
+    if len(key_fields) > 1:  # the first key is the group (brand, company, venue...), never the item itself
+        records = _unify_org_names(records, key_fields[0])
     groups: dict[tuple, list[dict]] = {}
     for rec in records:
         rec = _strip_key_prefixes(rec, key_fields)

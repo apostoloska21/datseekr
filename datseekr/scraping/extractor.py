@@ -127,6 +127,10 @@ Rules:
 - Copy dates exactly as written on the page (e.g. "2020, October 23" or "23 October 2020").
 - Copy names in full as written. Never cut a name in the wrong place: "Nothing Phone (3a)" is
   brand "Nothing" + model "Phone (3a)", not brand "Phone".
+- A maker/company field holds the company (e.g. "Apple", "Samsung"), never a product line
+  ("iPhone", "Galaxy S"). Use the company name only if the page text states it.
+- One record per item. If a line lists several items or variants together
+  ("X8 Series (Standard, Pro, Pro Max)"), write one record for each of them.
 - Use null for any value that the page does not state.
 - If the page has no matching items, return {{"records": []}}.
 
