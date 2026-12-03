@@ -37,11 +37,12 @@ result.to_dataframe(); result.research_report; result.sources
 | Search | DuckDuckGo default (`ddgs`, region `us-en`), plus SearxNG, Brave (`BRAVE_API_KEY`), Tavily (`TAVILY_API_KEY`) |
 | Fetching | `fetcher="auto"`: httpx with an honest User-Agent; empty or 403 pages retried with Crawl4AI if installed; robots.txt never bypassed |
 | Columns | Planner infers them; user can force `fields=[...]`, `FieldSpec`s or a pydantic model; the user wins |
-| Strictness | Drop unproven rows by default; `strict=False` keeps them flagged. Topic check (2026-11-30) may drop off-topic rows, never adds |
+| Strictness | Drop unproven rows by default; `strict=False` keeps them flagged. Topic check is opt-in (`topic_check=True`): it may drop off-topic rows, never adds |
 | Autonomous stop | `max_sources`, `max_iterations`, `target_rows`, `time_limit`, coverage gaps override an over-confident LLM |
 | Language | Queries in Macedonian (any language) accepted; search adds local-language queries |
 | Recipes | `products-release-dates`, `papers`, `companies`; `register_recipe()` for more |
 | Output | Every run auto-saves `data.csv`, `data.json`, `report.md` to `output/<date>_<topic>/` (`autosave=False` to disable); `result.save("x.csv")` with a bare name also goes to `output/` |
+| Speed (2026-12-03) | `speed="fast"` default (≤3 chunks/page, 30 min `time_limit`), `speed="thorough"` (≤8 chunks/page, no limit); explicit `time_limit` wins |
 | License | MIT; respect robots.txt and rate-limit |
 
 ## Layout
@@ -88,10 +89,14 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | `DNSError ... wt.wikipedia.org` | ddgs used region `wt-wt`, its Wikipedia engine took `wt` as a language | default region is now `us-en` |
 | Many `HTTP 403` (Wikipedia etc.) | User-Agent looked like a disguised browser bot | honest UA with contact URL; install Crawl4AI for sites that block all scripts |
 | Searches for "item release date …" returned video games | LLM was down, fallback plan used the whole query and `entity="item"` | fallback now extracts the topic ("smartphones commercially released") |
-| Run takes 30–40 min, `Ollama timed out after 300s` on big tables (2026-11-30) | qwen3:4b writes long answers for 6000-char chunks | chunks are now 3500 chars, read 2 at a time; a chunk that times out (180 s) is split in half and retried |
-| Rows that are not the asked-for thing (GTA VI, GPT-6.2 from a tech-news page) | grounding only checks the quote is on the page | topic check (`topic_check=True`, default): one LLM call per page asks "is each item a <entity>?"; it can only drop rows |
+| Run takes 30–40 min, `Ollama timed out after 300s` on big tables (2026-11-30) | qwen3:4b writes long answers for 6000-char chunks | chunks are now 3500 chars; a chunk that times out (300 s) is split in half and retried. Keep ONE LLM call at a time on a laptop: 2 parallel calls made the 2026-11-30 run slower (60+ min, 12 timeouts) |
+| Rows that are not the asked-for thing (GTA VI, GPT-6.2 from a tech-news page) | grounding only checks the quote is on the page | optional topic check (`topic_check=True`, OFF by default): one LLM call per page asks "is each item a <entity>?"; report lists every removed row. With qwen3:4b it removed 147 rows on 2026-12-03, incl. all 71 Wikipedia iPhones, ROG Phones, Galaxy S22: too unreliable on small models. Needs a better design before turning on by default |
 | `Poco` and `POCO` as two spellings | casing from different pages | merge uses the most common spelling |
-| DuckDuckGo `No results found` for long queries | over-specific query | an empty search is retried once with a short version (topic + year) |
+| Brand "iPhone"/"Galaxy S" instead of Apple/Samsung; "Motorola Mobility" vs "Motorola"; several models in one row | small model copies product lines and grouped lines | prompt asks for company names and one record per item; merge unifies company suffixes (Inc, Mobility, Electronics…) on the first key field only |
+| DuckDuckGo `No results found` | ddgs `backend="auto"` returns nothing for queries other engines answer | empty result is retried with `backend="google,yahoo"`, then with a short query (topic + year) |
+| `speed="fast"` run took 44 min despite the 30 min limit (2026-12-03) | pages are queued together, the deadline was checked only when queued | extractor checks the deadline when each chunk's turn comes; `metadata["chunks_skipped_time_limit"]` |
+| 95 rows like brand "AEG" + model "AEG" from "List of mobile phone brands" | a list of groups, not items | validator drops rows whose key fields are all the same name (`dropped_key_repeated`) |
+| Still open (2026-12-03): brand "iPhone"/"Galaxy S" from mobileburn.com; "Redmi K60/Pro", "Pixel 11 Series (…)" in one row | page itself writes it that way; prompt rules not enough for qwen3:4b | needs a design; do not guess the company from memory |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 
 ## Working rules for Claude

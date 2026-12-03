@@ -20,7 +20,7 @@ class OllamaLLM(BaseLLM):
         temperature: float = 0.0,
         num_ctx: int = 8192,
         think: bool | None = False,
-        timeout: float = 180.0,
+        timeout: float = 300.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         super().__init__(model, temperature)

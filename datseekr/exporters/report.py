@@ -13,6 +13,7 @@ _REASONS = {
     "dropped_out_of_date_range": "outside the requested date range",
     "dropped_future_date": "date is in the future",
     "dropped_no_page": "page text unavailable",
+    "dropped_key_repeated": "identifying fields are all the same name (e.g. brand = model)",
     "dropped_off_topic": "not the kind of item asked for (topic check)",
     "kept_without_date": "kept, but date not stated on page",
     "kept_unverified": "kept as unverified (strict=False)",
@@ -56,6 +57,11 @@ def build_report(*, query: str, mode: str, plan: ResearchPlan, iterations: list[
     for key, label in _REASONS.items():
         if validation.get(key):
             lines.append(f"- {label}: {validation[key]}")
+    off_topic = metadata.get("off_topic") or []
+    if off_topic:
+        lines += ["", f"<details><summary>{len(off_topic)} rows removed by the topic check</summary>", ""]
+        lines += [f"- {o['item']} — {o['source_url']}" for o in off_topic]
+        lines += ["", "</details>"]
     lines.append("")
 
     used = sorted((s for s in sources if s.records_kept), key=lambda s: -s.records_kept)

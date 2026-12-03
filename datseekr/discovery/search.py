@@ -30,39 +30,49 @@ class DuckDuckGoSearch(SearchBackend):
 
     name = "duckduckgo"
 
-    def __init__(self, region: str = "us-en", safesearch: str = "moderate", backend: str = "auto", delay: float = 1.5):
+    def __init__(self, region: str = "us-en", safesearch: str = "moderate", backend: str = "auto", delay: float = 1.5,
+                 fallback_backend: str | None = "google,yahoo"):
         self.region = region
         self.safesearch = safesearch
         self.backend = backend
+        # backend="auto" sometimes answers "No results found" for queries that other engines answer
+        # (seen on 4 of 6 queries on 2026-11-30); one retry with these engines fixes it.
+        self.fallback_backend = fallback_backend
         self.delay = delay
         self._lock = asyncio.Lock()
         self._last = 0.0
 
     async def asearch(self, query: str, max_results: int = 10) -> list[SearchResult]:
-        def _run() -> list[dict]:
-            from ddgs import DDGS
+        rows = await self._query(query, max_results, self.backend)
+        if not rows and self.fallback_backend and self.fallback_backend != self.backend:
+            rows = await self._query(query, max_results, self.fallback_backend)
+            log.info("search %r: retried with %s -> %d results", query, self.fallback_backend, len(rows))
+        return [
+            SearchResult(url=r.get("href") or r.get("url", ""), title=r.get("title", ""), snippet=r.get("body", ""),
+                         query=query, rank=i)
+            for i, r in enumerate(rows)
+            if r.get("href") or r.get("url")
+        ]
 
-            return DDGS().text(
-                query, region=self.region, safesearch=self.safesearch, max_results=max_results, backend=self.backend
-            )
+    def _ddgs_text(self, query: str, max_results: int, backend: str) -> list[dict]:
+        from ddgs import DDGS
 
+        return DDGS().text(query, region=self.region, safesearch=self.safesearch, max_results=max_results,
+                           backend=backend)
+
+    async def _query(self, query: str, max_results: int, backend: str) -> list[dict]:
         async with self._lock:  # one query at a time, spaced out, to avoid rate limits
             wait = self.delay - (time.monotonic() - self._last)
             if wait > 0:
                 await asyncio.sleep(wait)
             try:
-                rows = await asyncio.to_thread(_run)
+                rows = await asyncio.to_thread(self._ddgs_text, query, max_results, backend)
             except Exception as exc:  # ddgs raises on "no results" and on rate limits
-                log.warning("search failed for %r: %s", query, exc)
+                log.warning("search failed for %r (%s): %s", query, backend, exc)
                 rows = []
             finally:
                 self._last = time.monotonic()
-        return [
-            SearchResult(url=r.get("href") or r.get("url", ""), title=r.get("title", ""), snippet=r.get("body", ""),
-                         query=query, rank=i)
-            for i, r in enumerate(rows or [])
-            if r.get("href") or r.get("url")
-        ]
+        return list(rows or [])
 
 
 class SearxNGSearch(SearchBackend):

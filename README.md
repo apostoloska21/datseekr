@@ -62,7 +62,7 @@ User query ─► Planner (intent, fields, date range, queries)
 3. Dates are normalised (`2020, October 23`, `23.10.2020`, `Oct 2020`, `Q3 2021` …). With
    "released"/"commercially" queries, rows marked *expected / coming soon / rumored* or dated in the future
    are dropped.
-4. A topic check removes rows that are on the page but are not the kind of thing asked for
+4. An optional topic check (`topic_check=True`) removes rows that are on the page but are not the kind of thing asked for
    (e.g. a video game on a "2026 tech launches" page when you asked for phones). It can only remove rows.
 5. Rows found on several sites are merged; `n_sources`, `sources` and `conflicts` show agreement.
 
@@ -111,7 +111,9 @@ WebScout(
     max_sources=20, max_iterations=4,
     preferred_domains=[...], blocked_domains=[...],
     strict=True,              # drop rows whose evidence is not on the page; False = keep with verified=False
-    topic_check=True,         # drop rows that are on the page but are not what you asked for (can only remove)
+    speed="fast" | "thorough",  # fast: up to 3 chunks/page, 30 min limit; thorough: up to 8, no limit
+    topic_check=False,        # True: LLM drops rows that are on the page but not what you asked for (can only remove;
+                              # small models like qwen3:4b also remove real items, so it is off by default)
     respect_robots=True,      # honour robots.txt
     llm_options={"host": "http://localhost:11434", "num_ctx": 8192},
     verbose=False,
@@ -122,6 +124,7 @@ scout.scrape(query, mode=None, max_sources=None, output="json"|"csv"|"dataframe"
              max_iterations=None, target_rows=None, time_limit=None)
 await scout.ascrape(...)      # async version
 WebScout.scrape(query, mode="ai", model="qwen3:4b")   # one-off call without creating an instance
+datseekr.scrape(query, mode="autonomous")              # same, shortest form (import datseekr)
 ```
 
 `scrape()` works in scripts and inside Jupyter notebooks.

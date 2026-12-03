@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 
 from bs4 import BeautifulSoup
 
@@ -127,6 +128,10 @@ Rules:
 - Copy dates exactly as written on the page (e.g. "2020, October 23" or "23 October 2020").
 - Copy names in full as written. Never cut a name in the wrong place: "Nothing Phone (3a)" is
   brand "Nothing" + model "Phone (3a)", not brand "Phone".
+- A maker/company field holds the company (e.g. "Apple", "Samsung"), never a product line
+  ("iPhone", "Galaxy S"). Use the company name only if the page text states it.
+- One record per item. If a line lists several items or variants together
+  ("X8 Series (Standard, Pro, Pro Max)"), write one record for each of them.
 - Use null for any value that the page does not state.
 - If the page has no matching items, return {{"records": []}}.
 
@@ -142,16 +147,21 @@ PAGE TEXT:
 
 class Extractor:
     """Reads page text with the LLM. Long pages are split into small chunks (short LLM answers are
-    fast and rarely time out); a chunk that still times out is split in half and retried once."""
+    fast and rarely time out); a chunk that still times out is split in half and retried once.
+
+    concurrency=1 by default: a local Ollama on one laptop GPU gets slower, not faster, with parallel
+    requests (measured on the first real runs, 2026-11-30). Raise it for a server with several GPUs."""
 
     def __init__(self, llm: BaseLLM, *, chunk_chars: int = 3500, max_chunks_per_page: int = 8,
-                 concurrency: int = 2, min_split_chars: int = 800):
+                 concurrency: int = 1, min_split_chars: int = 800):
         self.llm = llm
         self.chunk_chars = chunk_chars
         self.max_chunks_per_page = max_chunks_per_page
         self.min_split_chars = min_split_chars
         self._sem = asyncio.Semaphore(concurrency)
         self.timeouts = 0
+        self.deadline: float | None = None  # time.monotonic(); set by the engine for time_limit
+        self.skipped_chunks = 0
 
     def select_chunks(self, page: Page, plan: ResearchPlan) -> list[str]:
         chunks = chunk_text(page.text, self.chunk_chars)
@@ -165,6 +175,11 @@ class Extractor:
                              split_ok: bool = True) -> list[dict]:
         try:
             async with self._sem:
+                # Pages are queued all at once, so the time limit must be checked when a chunk's turn
+                # comes, not when the page was queued.
+                if self.deadline is not None and time.monotonic() >= self.deadline:
+                    self.skipped_chunks += 1
+                    return []
                 data = await self.llm.ajson(extraction_prompt(plan, page, chunk), system=EXTRACT_SYSTEM,
                                             json_schema=schema)
         except LLMTimeout as exc:

@@ -28,10 +28,17 @@ from .recipes import Recipe, apply_overrides, fields_from_schema, get_recipe
 from .schemas.models import FieldSpec
 from .scraping.crawler import BaseFetcher, get_fetcher
 from .scraping.extractor import Extractor
-from .validation.relevance import RelevanceFilter
+from .validation.relevance import RelevanceFilter, item_name
 
 log = logging.getLogger("datseekr")
 MODES = {"ai", "autonomous"}
+
+# speed="fast": read at most 3 chunks per page and stop starting new work after 30 min.
+# speed="thorough": read up to 8 chunks per page, no time limit (2026-12-03 run: 304 rows in 80 min).
+SPEEDS: dict[str, dict] = {
+    "fast": {"max_chunks_per_page": 3, "time_limit": 30 * 60},
+    "thorough": {"max_chunks_per_page": 8, "time_limit": None},
+}
 FieldsArg = list[str] | list[FieldSpec] | type[BaseModel] | None
 
 
@@ -104,7 +111,8 @@ class WebScout:
         max_queries: int = 6,
         results_per_query: int = 10,
         strict: bool = True,
-        topic_check: bool = True,
+        speed: str = "fast",
+        topic_check: bool = False,  # opt-in: with qwen3:4b it removed real phones (2026-12-03 run)
         respect_robots: bool = True,
         preferred_domains: list[str] | None = None,
         blocked_domains: list[str] | None = None,
@@ -128,6 +136,8 @@ class WebScout:
         self.results_per_query = results_per_query
         self.strict = strict
         self.topic_check = topic_check
+        _check_speed(speed)
+        self.speed = speed
         self.preferred_domains = preferred_domains
         self.blocked_domains = blocked_domains
         self.today = today
@@ -146,17 +156,19 @@ class WebScout:
     def scrape(self, query: str, *, mode: str | None = None, max_sources: int | None = None,
                output: str = "json", fields: FieldsArg = None, recipe: str | Recipe | None = None,
                max_iterations: int | None = None, target_rows: int | None = None,
-               time_limit: float | None = None, plan: ResearchPlan | None = None) -> ResearchResult:
+               time_limit: float | None = None, plan: ResearchPlan | None = None,
+               speed: str | None = None) -> ResearchResult:
         """Run research synchronously (works in scripts and in Jupyter). See `ascrape` for arguments."""
         return _run_sync(self.ascrape(query, mode=mode, max_sources=max_sources, output=output, fields=fields,
                                       recipe=recipe, max_iterations=max_iterations, target_rows=target_rows,
-                                      time_limit=time_limit, plan=plan))
+                                      time_limit=time_limit, plan=plan, speed=speed))
 
     @_hybridmethod
     async def ascrape(self, query: str, *, mode: str | None = None, max_sources: int | None = None,
                       output: str = "json", fields: FieldsArg = None, recipe: str | Recipe | None = None,
                       max_iterations: int | None = None, target_rows: int | None = None,
-                      time_limit: float | None = None, plan: ResearchPlan | None = None) -> ResearchResult:
+                      time_limit: float | None = None, plan: ResearchPlan | None = None,
+                      speed: str | None = None) -> ResearchResult:
         """Run research asynchronously.
 
         Args:
@@ -172,6 +184,8 @@ class WebScout:
             target_rows: autonomous mode keeps searching until at least this many rows exist.
             time_limit: seconds; no new pages or iterations start after it (results so far are kept).
             plan: skip the planner and use this ResearchPlan.
+            speed: "fast" (default: up to 3 chunks per page, 30 min limit) or "thorough" (up to 8 chunks
+                per page, no limit: more rows, slower). An explicit time_limit always wins.
         """
         mode = mode or self.mode
         if mode not in MODES:
@@ -179,6 +193,11 @@ class WebScout:
         if output.lower() not in OUTPUT_FORMATS:
             raise ValueError(f"output must be one of {sorted(OUTPUT_FORMATS)}")
         max_sources = max_sources or self.max_sources
+        speed = speed or self.speed
+        _check_speed(speed)
+        preset = SPEEDS[speed]
+        if time_limit is None:
+            time_limit = preset["time_limit"]
         started, t0 = utcnow(), time.perf_counter()
 
         search = get_search(self._search)
@@ -196,7 +215,7 @@ class WebScout:
         recipe_obj = get_recipe(recipe) if recipe is not None else None
         field_specs = _resolve_fields(fields)
         engine = ResearchEngine(
-            search=search, fetcher=fetcher, extractor=Extractor(self.llm),
+            search=search, fetcher=fetcher, extractor=Extractor(self.llm, max_chunks_per_page=preset["max_chunks_per_page"]),
             ranker=SourceRanker(self.preferred_domains, self.blocked_domains),
             results_per_query=self.results_per_query, strict=self.strict, today=self.today,
             deadline=(time.monotonic() + time_limit) if time_limit else None,
@@ -233,13 +252,17 @@ class WebScout:
             "recipe": recipe_obj.name if recipe_obj else None,
             "strict": self.strict,
             "topic_check": self.topic_check,
+            "speed": speed,
+            "time_limit_s": time_limit,
             "time_limit_hit": engine.deadline_passed(),
+            "chunks_skipped_time_limit": engine.extractor.skipped_chunks,
             "queries": list(engine.queries_done),
             "sources_considered": len(sources),
             "pages_read": sum(s.status == "ok" for s in sources),
             "pages_failed": sum(s.status in {"failed", "blocked"} for s in sources),
             "rows": len(engine.rows),
             "validation": engine.validation_report,
+            "off_topic": [{"item": item_name(r, plan), "source_url": r.get("source_url")} for r in engine.off_topic],
             "iteration_log": [it.model_dump(mode="json") for it in iterations],
         }
         report = build_report(query=query, mode=mode, plan=plan, iterations=iterations, sources=sources,
@@ -250,3 +273,8 @@ class WebScout:
             run_dir = result.save_run()
             log.info("saved results to %s", run_dir)
         return result
+
+
+def _check_speed(speed: str) -> None:
+    if speed not in SPEEDS:
+        raise ValueError(f"speed must be one of {sorted(SPEEDS)}, got {speed!r}")

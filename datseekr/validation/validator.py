@@ -111,6 +111,10 @@ class Validator:
             if not all(out.get(k) for k in key_fields):
                 report["dropped_missing_key"] += 1
                 continue
+            # brand="AEG", model="AEG": a list of groups (brands, venues...), not of items.
+            if len(key_fields) > 1 and len({norm(out[k]) for k in key_fields}) == 1:
+                report["dropped_key_repeated"] += 1
+                continue
             # Dates: reject "expected/coming soon", normalise, apply range and future rules.
             reject = None
             for name in date_fields:
