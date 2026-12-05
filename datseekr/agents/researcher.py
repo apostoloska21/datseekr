@@ -47,7 +47,7 @@ class ResearchEngine:
         self.results_per_query = results_per_query
         self.strict = strict
         self.today = today
-        self.deadline = deadline  # time.monotonic() value; None = no time limit
+        self.deadline = deadline  # time.time() (wall clock) value; None = no time limit
         self.extractor.deadline = deadline
         self.relevance = relevance  # optional topic check; it can only drop rows
         # run state
@@ -60,7 +60,7 @@ class ResearchEngine:
         self.rows: list[dict] = []
 
     def deadline_passed(self) -> bool:
-        return self.deadline is not None and time.monotonic() >= self.deadline
+        return self.deadline is not None and time.time() >= self.deadline
 
     async def discover(self, queries: list[str], plan: ResearchPlan, limit: int, iteration: int = 0) -> list[Source]:
         hits = []

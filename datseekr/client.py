@@ -198,7 +198,7 @@ class WebScout:
         preset = SPEEDS[speed]
         if time_limit is None:
             time_limit = preset["time_limit"]
-        started, t0 = utcnow(), time.perf_counter()
+        started, t0 = utcnow(), time.time()  # wall clock: monotonic clocks pause while a Mac sleeps
 
         search = get_search(self._search)
         fetch_opts: dict = {}
@@ -218,7 +218,7 @@ class WebScout:
             search=search, fetcher=fetcher, extractor=Extractor(self.llm, max_chunks_per_page=preset["max_chunks_per_page"]),
             ranker=SourceRanker(self.preferred_domains, self.blocked_domains),
             results_per_query=self.results_per_query, strict=self.strict, today=self.today,
-            deadline=(time.monotonic() + time_limit) if time_limit else None,
+            deadline=(time.time() + time_limit) if time_limit else None,
             relevance=RelevanceFilter(self.llm) if self.topic_check else None,
         )
         try:
@@ -247,7 +247,7 @@ class WebScout:
             "fetcher": getattr(fetcher, "name", type(fetcher).__name__),
             "started_at": started.isoformat(),
             "finished_at": utcnow().isoformat(),
-            "duration_s": round(time.perf_counter() - t0, 1),
+            "duration_s": round(time.time() - t0, 1),
             "iterations": len(iterations),
             "recipe": recipe_obj.name if recipe_obj else None,
             "strict": self.strict,

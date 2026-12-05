@@ -234,7 +234,7 @@ async def test_time_limit_is_checked_per_chunk():
     text = "\n".join(f"Galaxy A{i} | 2021 | Worldwide" for i in range(400))
     llm = _SlowOnLongChunks(limit=10_000)
     ex = Extractor(llm, max_chunks_per_page=3)
-    ex.deadline = time.monotonic() - 1  # already passed while the page waited in the queue
+    ex.deadline = time.time() - 1  # already passed while the page waited in the queue
     assert await ex.aextract(Page(url="https://x.com/a", text=text), PLAN_OBJ) == []
     assert llm.sizes == [] and ex.skipped_chunks == 3
 
