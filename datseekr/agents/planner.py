@@ -192,16 +192,18 @@ def _filters(raw, names: list[str]) -> list[FieldFilter]:
 
 
 def _stated_in(flt: FieldFilter, query: str, regions: list[str]) -> bool:
-    """An LLM filter is kept only when the request itself states it: one of its values is written in
-    the request ("Germany", "NeurIPS") or is a region the request names ("European" -> Europe).
-    A small model sometimes invents conditions (category in [ui, combat]); those are ignored."""
-    q = " " + " ".join(re.sub(r"[^\w]+", " ", query.lower()).split()) + " "
+    """An LLM filter is kept only when the request itself states it: a region the request names
+    ("European" -> Europe) or a proper name written in the request ("Germany", "NeurIPS").
+    A small model sometimes invents conditions (category in [ui, combat]) or turns the topic itself
+    into one (description in ["developing quantum computers"], 2026-12-05: 1 row left of 174);
+    those are ignored. Lowercase phrases are the topic, not a condition."""
+    q = " " + " ".join(re.sub(r"[^\w]+", " ", query).split()) + " "
     for v in flt.values:
         region = expand_region(v)
         if region is not None and any(expand_region(r) == region for r in regions):
             return True
-        k = " ".join(re.sub(r"[^\w]+", " ", v.lower()).split())
-        if k and f" {k} " in q:
+        k = " ".join(re.sub(r"[^\w]+", " ", v).split())
+        if k and k[0].isupper() and len(k.split()) <= 3 and f" {k} " in q:
             return True
     return False
 
