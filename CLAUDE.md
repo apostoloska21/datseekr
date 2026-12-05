@@ -99,7 +99,8 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | brand "iPhone"/"Galaxy S" + model "12"/"S20" (mobileburn.com) | the page itself groups by product line | merge relabels to "Apple"/"iPhone 12" ONLY when another scraped row already has that brand+model; otherwise left as is (never guessed from memory) |
 | "Redmi K60/Pro", "Pixel 11 Series (Base, Pro, Pro XL)" in one row | page lists variants together | merge splits them into one row each (only versioned names with a digit; "K70/K70E" -> K70, K70E; names with "(…)", "AC/DC", "5/6", "Galaxy S26 Series" stay) |
 | Dates like "March 11" (no year) | page omits the year | validator blanks non-dates (`values_removed_not_a_date`), row kept |
-| Still open (2026-12-03, PR #5 run): wall clock 50 min but `duration_s` 30 min; one Wikipedia page took 25 min | not yet known (startup/close time outside `ascrape`, or a long LLM call) | investigate before trusting `speed="fast"` timing; "X Series" rows without a variant list stay as one row |
+| Wall clock 50 min but `duration_s` 30 min (2026-12-03) | the Mac slept 20 min (lid closed on battery: `pmset -g log` "Clamshell Sleep"); `time.monotonic()`/`perf_counter()` on macOS do not count sleep; `caffeinate -i` does not stop lid-close sleep | duration and `time_limit` now use the wall clock (`time.time()`); for long runs keep the Mac on the charger with the lid open |
+| "X Series" rows without a variant list stay as one row | page gives no model list | open |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 
 ## Working rules for Claude
