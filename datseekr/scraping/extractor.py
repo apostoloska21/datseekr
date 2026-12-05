@@ -33,8 +33,19 @@ def _soup_text(soup: BeautifulSoup) -> str:
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()
 
 
+# Separate neighbouring elements: '<span>By TwistedMexi</span><span>Better Exceptions</span>' became
+# 'By TwistedMexiBetter Exceptions' (and 'Oxford IonicsUnicorn'), which gave mods the wrong author.
+_ELEMENT_END = re.compile(r"(?<=[^\s>])(</(?:span|a|div|p|li|h[1-6]|strong|b|em|i|small|label|button|dt|dd|"
+                          r"figcaption|time|cite)>)", re.I)
+
+
+def _separate_elements(html: str) -> str:
+    return _ELEMENT_END.sub(r" \1", html)
+
+
 def html_to_text(html: str, url: str = "") -> tuple[str, str]:
     """Return (title, main_text). Uses trafilatura for articles, keeps tables for list pages."""
+    html = _separate_elements(html)
     soup = BeautifulSoup(html, "html.parser")
     title = soup.title.get_text(strip=True) if soup.title else ""
     has_tables = soup.find("table") is not None
@@ -54,16 +65,50 @@ def html_to_text(html: str, url: str = "") -> tuple[str, str]:
 
 # --------------------------------------------------------------------------- chunking
 
+def _is_row(line: str) -> bool:
+    return line.count("|") >= 2
+
+
+def _table_header(text: str, start: int) -> str:
+    """If `start` falls inside a table ('a | b | c' lines), return that table's header line(s), so a
+    chunk that begins mid-table still says which column is which ('Mod | Creator | Latest version')."""
+    line_start = text.rfind("\n", 0, start) + 1
+    first = text[line_start:text.find("\n", line_start) if "\n" in text[line_start:] else len(text)]
+    if not _is_row(first) and not _is_row(text[start:text.find("\n", start) if "\n" in text[start:] else len(text)]):
+        return ""
+    lines = text[:line_start].split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    i = len(lines)
+    while i > 0 and _is_row(lines[i - 1]):
+        i -= 1
+    if i == len(lines):
+        return ""
+    header = [lines[i]]
+    if i + 1 < len(lines) and re.fullmatch(r"[\s|:\-]+", lines[i + 1]):  # markdown '|---|---|'
+        header.append(lines[i + 1])
+    return "\n".join(header) + "\n"
+
+
 def chunk_text(text: str, size: int = 3500, overlap: int = 300) -> list[str]:
     if len(text) <= size:
         return [text]
     chunks, start = [], 0
     while start < len(text):
-        end = min(len(text), start + size)
+        header = ""
+        if start > 0:  # begin on a whole line, and repeat the table header if we are inside a table
+            nl = text.find("\n", start, start + size // 4)
+            if nl != -1 and text[start - 1] != "\n":
+                start = nl + 1
+            header = _table_header(text, start)
+            if len(header) > size // 4 or text.startswith(header, start):
+                header = ""
+        room = size - len(header)
+        end = min(len(text), start + room)
         if end < len(text):
-            cut = text.rfind("\n", start + size // 2, end)
+            cut = text.rfind("\n", start + room // 2, end)
             end = cut if cut != -1 else end
-        chunks.append(text[start:end])
+        chunks.append(header + text[start:end])
         if end >= len(text):
             break
         start = max(end - overlap, start + 1)

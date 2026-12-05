@@ -80,6 +80,7 @@ Produce a research plan as JSON:
   Choose only facts that web pages state plainly and the same way on every page: names, a short
   description, dates/years, country, category, link. Prefer "description" over opinion or score
   columns (rating, score, reviews, popularity, pros/cons) unless the user asks for them.
+  Do not add counts (downloads, views, likes, followers) or link columns unless the user asks.
 - key_fields: the fields that identify a row: usually only the name field; add a second one only when
   the name alone is not unique (e.g. ["brand", "model"]). Never a category, type or description.
 - date_field: the date field the time range applies to, or null.
@@ -134,14 +135,16 @@ class Planner:
                 s.type = "date"
 
         key_fields = [k for k in (_snake(k) for k in data.get("key_fields") or []) if k in names] or names[:1]
+        # Who made it is not part of what it is: name+author dropped 46 Sims 4 mods with no author on
+        # the page and listed "Better Exceptions" twice when the author was misread.
+        key_fields = [k for k in key_fields if not _PERSON.search(k)] or key_fields[:1]
         date_field = _snake(data["date_field"]) if data.get("date_field") else None
         date_fields = [s.name for s in specs if s.type == "date"]
         if date_field not in names:
             date_field = next((n for n in date_fields if "release" in n), date_fields[0] if date_fields else None)
 
+        # Only years the request writes: "best Sims 4 mods" got an invented 2020-2026 range.
         rng = _years(query)
-        if rng is None and data.get("start_year") and data.get("end_year"):
-            rng = (int(data["start_year"]), int(data["end_year"]))
         coverage_field = _snake(data["coverage_field"]) if data.get("coverage_field") else None
         if coverage_field not in names:
             coverage_field = None
@@ -179,6 +182,9 @@ class Planner:
             date_field=next((n for n in date_fields if "release" in n), date_fields[0] if date_fields else None),
             date_range=rng, exclude_future=_wants_past(query), search_queries=queries,
         )
+
+
+_PERSON = re.compile(r"(author|creator|developer|publisher|maker|artist|owner|uploader|maintainer)")
 
 
 def _filters(raw, names: list[str]) -> list[FieldFilter]:

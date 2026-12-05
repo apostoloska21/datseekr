@@ -108,6 +108,11 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | "UK" and "United Kingdom" as two countries | pages spell countries differently | country column (`country`, `hq_country`, `headquarters`…) is written in one spelling (`validation/regions.py`) |
 | "Bartender 4" / "Bartender4", "WeakAuras" / "WeakAuras 2" | spacing/punctuation differs between pages | spacing/case/punctuation variants are merged; names that differ by a word or number ("WeakAuras 2", "Details! Damage Meter") are NOT merged, because "iPhone 12" / "iPhone 12 Pro" must stay apart |
 | WoW run chose `rating`, `user_reviews` (mixed "140 Downloads", "high", "9") | planner picked opinion columns | planner prompt asks for 3-6 plain facts and prefers `description` over rating/score/reviews unless the user asks |
+| Sims 4 run (2026-12-05): author in `description`, patch status ("No word from the creator yet") in `author` | long tables are split into chunks; only the first chunk had the header row, so the model guessed the columns | every chunk that starts inside a table repeats the header line (and markdown `|---|`); chunks start on whole lines |
+| "By TwistedMexiBetter Exceptions", "Oxford IonicsUnicorn" | neighbouring `<span>`/`<a>`/`<div>` elements were joined without a space | `html_to_text` adds a space before closing tags so elements stay separate |
+| Invented year range 2020–2026 for "best Sims 4 mods" | planner's `start_year`/`end_year` were used without years in the request | date range only from years written in the request |
+| 46 mods dropped ("missing identifying fields"), "Better Exceptions" twice | planner made `author` part of the row identity | author/creator/developer/publisher columns are never key fields |
+| `download_count` 100% empty, `platform_link` 89% empty | planner picked columns pages do not state | planner prompt: no counts or link columns unless the user asks |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 
 ## Working rules for Claude
