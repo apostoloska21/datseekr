@@ -6,7 +6,38 @@ import re
 from collections import Counter
 
 from ..schemas.models import ResearchPlan
+from .regions import canonical_country, place_field
 from .validator import norm
+
+
+def _compact(text: str) -> str:
+    """'Bartender 4', 'Bartender4' and 'bartender-4' -> 'bartender4'."""
+    return re.sub(r"[\W_]+", "", text.lower())
+
+
+_ICON_LETTER = re.compile(r"^([^\W\d_])\s+(?=(\w{2,}))")
+
+
+def strip_icon_letter(name: str) -> str:
+    """'S Sparrow Quantum' -> 'Sparrow Quantum': list pages put the first letter as an avatar/icon
+    in front of the name. Only removed when the next word starts with that same letter."""
+    m = _ICON_LETTER.match(name)
+    if m and m.group(2)[0].lower() == m.group(1).lower():
+        return name[m.end():]
+    return name
+
+
+def _clean_names(records: list[dict], key_fields: list[str], place: str | None) -> list[dict]:
+    out = []
+    for r in records:
+        r = dict(r)
+        k = key_fields[0]  # the name column ("company", "brand", "name")
+        if isinstance(r.get(k), str):
+            r[k] = strip_icon_letter(r[k].strip())
+        if place and isinstance(r.get(place), str):
+            r[place] = canonical_country(r[place]) or r[place]  # 'UK' -> 'United Kingdom'
+        out.append(r)
+    return out
 
 
 def dedup_key(record: dict, key_fields: list[str]) -> tuple[str, ...] | None:
@@ -35,20 +66,21 @@ def _strip_key_prefixes(rec: dict, key_fields: list[str]) -> dict:
 
 
 def _unify_spelling(records: list[dict], fields: list[str]) -> list[dict]:
-    """'Poco' and 'POCO' become one spelling (the most common one, ties: first seen)."""
+    """'Poco'/'POCO' and 'Bartender 4'/'Bartender4' become one spelling (the most common one,
+    ties: first seen). Only case, spaces and punctuation may differ."""
     out = [dict(r) for r in records]
     for field in fields:
         forms: dict[str, Counter] = {}
         for r in out:
             v = r.get(field)
             if isinstance(v, str) and v.strip():
-                forms.setdefault(norm(v), Counter())[v] += 1
+                forms.setdefault(_compact(v), Counter())[v] += 1
         best = {k: max(c, key=lambda v: (c[v], -list(c).index(v))) for k, c in forms.items() if len(c) > 1}
         if best:
             for r in out:
                 v = r.get(field)
-                if isinstance(v, str) and norm(v) in best:
-                    r[field] = best[norm(v)]
+                if isinstance(v, str) and _compact(v) in best:
+                    r[field] = best[_compact(v)]
     return out
 
 
@@ -158,6 +190,7 @@ def _date_precision(value: str) -> int:
 def merge_records(records: list[dict], plan: ResearchPlan) -> list[dict]:
     key_fields = plan.key_fields or plan.field_names[:1]
     date_fields = {f.name for f in plan.fields if f.type == "date"}
+    records = _clean_names(records, key_fields, place_field(plan.field_names))
     records = _unify_spelling(records, [f for f in plan.field_names if f not in date_fields])
     records = _split_rows(records, key_fields[-1])
     if len(key_fields) > 1:  # the first key is the group (brand, company, venue...), never the item itself

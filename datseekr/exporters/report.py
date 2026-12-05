@@ -16,6 +16,9 @@ _REASONS = {
     "values_removed_not_a_date": "date values without a year or not a date (value blanked, row kept)",
     "dropped_key_repeated": "identifying fields are all the same name (e.g. brand = model)",
     "dropped_off_topic": "not the kind of item asked for (topic check)",
+    "dropped_filter_mismatch": "do not meet a condition of the request (e.g. country not in Europe)",
+    "dropped_filter_unknown": "condition of the request not stated on the page (e.g. no country)",
+    "kept_filter_unknown": "kept although the condition is not stated on the page (strict=False)",
     "kept_without_date": "kept, but date not stated on page",
     "kept_unverified": "kept as unverified (strict=False)",
 }
@@ -30,6 +33,8 @@ def build_report(*, query: str, mode: str, plan: ResearchPlan, iterations: list[
     if plan.date_range:
         lines.append(f"- Date range: {plan.date_range[0]}–{plan.date_range[1]} on `{plan.date_field}`"
                      + (" (already happened only)" if plan.exclude_future else ""))
+    for f in plan.filters:
+        lines.append(f"- Condition: `{f.field}` in {', '.join(f.values)}")
     lines.append("")
 
     lines += ["## Iterations"]

@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from .agents.evaluator import Evaluator
 from .agents.orchestrator import AIResearchStrategy, AutonomousResearchStrategy
-from .agents.planner import Planner
+from .agents.planner import Planner, resolve_filters
 from .agents.researcher import ResearchEngine
 from .discovery.search import SearchBackend, get_search
 from .discovery.source_ranker import SourceRanker
@@ -227,6 +227,7 @@ class WebScout:
                 plan = await Planner(self.llm, max_queries=self.max_queries,
                                      today=self.today).aplan(query, names)
                 plan = apply_overrides(plan, field_specs, recipe_obj)
+                plan = resolve_filters(plan, query)
             log.info("plan: %s", plan.model_dump_json())
             if mode == "ai":
                 strategy = AIResearchStrategy()

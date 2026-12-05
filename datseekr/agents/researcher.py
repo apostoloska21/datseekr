@@ -17,6 +17,7 @@ from ..schemas.models import Page, ResearchPlan, Source, utcnow
 from ..scraping.crawler import BaseFetcher, FetchBlocked
 from ..scraping.extractor import Extractor
 from ..validation.deduplication import merge_records
+from ..validation.filters import apply_filters
 from ..validation.relevance import RelevanceFilter
 from ..validation.validator import Validator
 from .planner import core_topic
@@ -124,8 +125,11 @@ class ResearchEngine:
         if self.off_topic:
             report["raw"] = report.get("raw", 0) + len(self.off_topic)
             report["dropped_off_topic"] = len(self.off_topic)
+        rows = merge_records(kept, plan)
+        rows, filter_report = apply_filters(rows, plan, strict=self.strict)
+        report.update(filter_report)
         self.validation_report = report
-        self.rows = merge_records(kept, plan)
+        self.rows = rows
         per_source: dict[str, int] = {}
         for row in self.rows:
             for url in row["sources"]:
