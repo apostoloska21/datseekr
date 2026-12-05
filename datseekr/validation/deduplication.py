@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 from ..schemas.models import ResearchPlan
@@ -75,6 +76,77 @@ def _unify_org_names(records: list[dict], field: str) -> list[dict]:
     return [{**r, field: best.get(r.get(field), r.get(field))} for r in records]
 
 
+_BASE_WORDS = {"base", "standard", "regular", "vanilla"}
+_SERIES = re.compile(r"^(?P<base>.+?)\s+series\s*\((?P<variants>[^)]+)\)\s*$", re.IGNORECASE)
+_SLASH = re.compile(r"^(?P<base>[^/]+?)(?P<rest>(?:\s*/\s*[^/\s][^/]{0,15}){1,5})$")
+
+
+def _join_variant(base: str, variant: str) -> str:
+    """'Redmi K70' + 'K70E' -> 'Redmi K70E' (the variant is a full model code: replace the last word);
+    'Redmi K60' + 'Pro' -> 'Redmi K60 Pro'."""
+    head, _, last = base.rpartition(" ")
+    first = variant.split()[0]
+    lead = re.match(r"[A-Za-z]+", last)
+    if head and lead and re.search(r"\d", first) and first.lower().startswith(lead.group(0).lower()):
+        return f"{head} {variant}"
+    return f"{base} {variant}"
+
+
+def split_variants(name: str) -> list[str]:
+    """One row per item: 'K60/Pro' -> ['K60', 'K60 Pro']; 'Pixel 11 Series (Base, Pro, Pro XL)' ->
+    ['Pixel 11', 'Pixel 11 Pro', 'Pixel 11 Pro XL']. Every word comes from the original name."""
+    m = _SERIES.match(name)
+    if m:
+        base = m["base"].strip()
+        out = []
+        for v in (x.strip() for x in m["variants"].split(",")):
+            if v:
+                out.append(base if v.lower() in _BASE_WORDS else f"{base} {v}")
+        return list(dict.fromkeys(out)) or [name]
+    m = _SLASH.match(name)
+    # Only versioned names ("K60/Pro"): leaves "AC/DC", "TCP/IP" and "5/6" alone.
+    if m and re.search(r"\d", m["base"]) and " " in m["base"].strip() and not re.search(r"\b\d+/\d+\b", name):
+        base = m["base"].strip()
+        if "(" in base:  # "Note 13 5G (China)/Pro 5G": too ambiguous to split safely
+            return [name]
+        variants = [v.strip() for v in m["rest"].split("/") if v.strip()]
+        return list(dict.fromkeys([base, *(_join_variant(base, v) for v in variants)]))
+    return [name]
+
+
+def _split_rows(records: list[dict], field: str) -> list[dict]:
+    out = []
+    for r in records:
+        v = r.get(field)
+        names = split_variants(v) if isinstance(v, str) else [v]
+        out.extend({**r, field: n} for n in names)
+    return out
+
+
+def _relabel_product_lines(records: list[dict], group: str, item: str) -> list[dict]:
+    """brand='iPhone', model='12' -> brand='Apple', model='iPhone 12', but ONLY when another scraped row
+    already has brand 'Apple' and model 'iPhone 12'. Nothing is guessed: the company name comes from
+    data found on another page in the same run."""
+    known: dict[str, tuple[str, str]] = {}
+    for r in records:
+        g, i = r.get(group), r.get(item)
+        if g and i:
+            known.setdefault(norm(i), (g, i))
+    out = []
+    for r in records:
+        g, i = r.get(group), r.get(item)
+        if g and i:
+            g_toks = norm(g).split()
+            candidates = [f"{g} {i}"] + ([f"{' '.join(g.split()[:-1])} {i}"] if len(g_toks) > 1 else [])
+            for c in candidates:
+                hit = known.get(norm(c))
+                if hit and norm(hit[0]) != norm(g):
+                    r = {**r, group: hit[0], item: hit[1]}
+                    break
+        out.append(r)
+    return out
+
+
 def _date_precision(value: str) -> int:
     if len(value) == 10:
         return 3
@@ -87,8 +159,10 @@ def merge_records(records: list[dict], plan: ResearchPlan) -> list[dict]:
     key_fields = plan.key_fields or plan.field_names[:1]
     date_fields = {f.name for f in plan.fields if f.type == "date"}
     records = _unify_spelling(records, [f for f in plan.field_names if f not in date_fields])
+    records = _split_rows(records, key_fields[-1])
     if len(key_fields) > 1:  # the first key is the group (brand, company, venue...), never the item itself
         records = _unify_org_names(records, key_fields[0])
+        records = _relabel_product_lines(records, key_fields[0], key_fields[1])
     groups: dict[tuple, list[dict]] = {}
     for rec in records:
         rec = _strip_key_prefixes(rec, key_fields)

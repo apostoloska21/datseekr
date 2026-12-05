@@ -13,6 +13,7 @@ _REASONS = {
     "dropped_out_of_date_range": "outside the requested date range",
     "dropped_future_date": "date is in the future",
     "dropped_no_page": "page text unavailable",
+    "values_removed_not_a_date": "date values without a year or not a date (value blanked, row kept)",
     "dropped_key_repeated": "identifying fields are all the same name (e.g. brand = model)",
     "dropped_off_topic": "not the kind of item asked for (topic check)",
     "kept_without_date": "kept, but date not stated on page",
