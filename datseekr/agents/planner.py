@@ -8,7 +8,7 @@ from datetime import date
 
 from ..llm.base import BaseLLM, LLMError
 from ..schemas.models import FieldFilter, FieldSpec, ResearchPlan
-from ..validation.regions import place_field, regions_in_query
+from ..validation.regions import expand_region, place_field, regions_in_query
 
 log = logging.getLogger("datseekr")
 
@@ -80,7 +80,8 @@ Produce a research plan as JSON:
   Choose only facts that web pages state plainly and the same way on every page: names, a short
   description, dates/years, country, category, link. Prefer "description" over opinion or score
   columns (rating, score, reviews, popularity, pros/cons) unless the user asks for them.
-- key_fields: the fields that identify a row uniquely (e.g. ["brand", "model"]).
+- key_fields: the fields that identify a row: usually only the name field; add a second one only when
+  the name alone is not unique (e.g. ["brand", "model"]). Never a category, type or description.
 - date_field: the date field the time range applies to, or null.
 - start_year / end_year: the requested time range, or null.
 - exclude_future: true if the user wants only things that already happened (e.g. "released", "launched").
@@ -190,13 +191,28 @@ def _filters(raw, names: list[str]) -> list[FieldFilter]:
     return out
 
 
+def _stated_in(flt: FieldFilter, query: str, regions: list[str]) -> bool:
+    """An LLM filter is kept only when the request itself states it: one of its values is written in
+    the request ("Germany", "NeurIPS") or is a region the request names ("European" -> Europe).
+    A small model sometimes invents conditions (category in [ui, combat]); those are ignored."""
+    q = " " + " ".join(re.sub(r"[^\w]+", " ", query.lower()).split()) + " "
+    for v in flt.values:
+        region = expand_region(v)
+        if region is not None and any(expand_region(r) == region for r in regions):
+            return True
+        k = " ".join(re.sub(r"[^\w]+", " ", v.lower()).split())
+        if k and f" {k} " in q:
+            return True
+    return False
+
+
 def resolve_filters(plan: ResearchPlan, query: str) -> ResearchPlan:
     """Keep only filters on existing columns, and add region filters the request states plainly
     ("European ...", "европски ...") even when the LLM forgot them. Runs after recipe/user overrides."""
     names = plan.field_names
-    filters = [f for f in plan.filters if f.field in names]
-    place = place_field(names)
     regions = regions_in_query(query)
+    filters = [f for f in plan.filters if f.field in names and _stated_in(f, query, regions)]
+    place = place_field(names)
     if place and regions and not any(f.field == place for f in filters):
         filters.append(FieldFilter(field=place, values=regions))
     return plan.model_copy(update={"filters": filters})

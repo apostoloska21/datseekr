@@ -38,7 +38,7 @@ result.to_dataframe(); result.research_report; result.sources
 | Fetching | `fetcher="auto"`: httpx with an honest User-Agent; empty or 403 pages retried with Crawl4AI if installed; robots.txt never bypassed |
 | Columns | Planner infers them; user can force `fields=[...]`, `FieldSpec`s or a pydantic model; the user wins |
 | Strictness | Drop unproven rows by default; `strict=False` keeps them flagged. Topic check is opt-in (`topic_check=True`): it may drop off-topic rows, never adds |
-| Conditions (2026-12-05) | Conditions in the request ("European companies") become `plan.filters`; they only drop rows and are judged on the value the page states (country "Canada" -> dropped; no country on the page -> dropped when strict, flagged when `strict=False`). Region words (European/европски, Asian, EU…) are detected from the query even if the LLM forgets them |
+| Conditions (2026-12-05) | Conditions in the request ("European companies") become `plan.filters`; they only drop rows and are judged on the value the page states (country "Canada" -> dropped; no country on the page -> dropped when strict, flagged when `strict=False`). Region words (European/европски, Asian, EU…) are detected from the query even if the LLM forgets them. An LLM filter is kept only if the request states it (a value written in the query, or a region it names): qwen3:4b invented `category in [ui, combat, utility]` for WoW addons and dropped 41 rows |
 | Autonomous stop | `max_sources`, `max_iterations`, `target_rows`, `time_limit`, coverage gaps override an over-confident LLM |
 | Language | Queries in Macedonian (any language) accepted; search adds local-language queries |
 | Recipes | `products-release-dates`, `papers`, `companies`; `register_recipe()` for more |

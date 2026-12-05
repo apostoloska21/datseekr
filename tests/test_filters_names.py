@@ -75,9 +75,20 @@ def test_resolve_filters_adds_region_from_query_and_drops_unknown_fields():
     out = resolve_filters(plan, "Find European companies developing quantum computers")
     assert out.filters == [FieldFilter(field="country", values=["europe"])]
     assert resolve_filters(plan, "Find companies developing quantum computers").filters == []
-    # a filter the LLM already set on the place column is kept as is
+    # a filter the LLM set on the place column is kept when the request states it
     llm = _plan(["company", "country"], ["company"], [FieldFilter(field="country", values=["Germany"])])
-    assert resolve_filters(llm, "European companies").filters == llm.filters
+    assert resolve_filters(llm, "Quantum companies in Germany").filters == llm.filters
+
+
+def test_invented_llm_filters_are_ignored():
+    """WoW run 2026-12-05: qwen3:4b added category in [ui, combat, utility] and dropped 41 addons."""
+    plan = _plan(["name", "description", "category"], ["name"],
+                 [FieldFilter(field="category", values=["ui", "combat", "utility"])])
+    assert resolve_filters(plan, "Best World of Warcraft addons for mage players").filters == []
+    stated = _plan(["title", "venue"], ["title"], [FieldFilter(field="venue", values=["NeurIPS", "ICML"])])
+    assert resolve_filters(stated, "RAG papers at NeurIPS 2024").filters == stated.filters
+    europe = _plan(["company", "country"], ["company"], [EUROPE])
+    assert resolve_filters(europe, "Find European companies").filters == [EUROPE]
 
 
 def test_planner_reads_filters_and_recipe_keeps_them():
