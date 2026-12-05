@@ -28,6 +28,14 @@ def _tokens(text: str) -> list[str]:
     return norm(text).split()
 
 
+_SHORT_NUMBER = re.compile(r"^[^\w]*[\d][\d.,:/%]*\s*[a-z%]{0,4}[^\w]*$", re.I)
+
+
+def short_number(value: str | None) -> bool:
+    """'2003', '8.5', '94%', '2:07:12', '120 min': short enough to appear on a page by chance."""
+    return bool(value) and len(str(value).strip()) <= 10 and bool(_SHORT_NUMBER.match(str(value).strip()))
+
+
 def entity_noun(entity: str) -> str:
     """'sims4 mod' -> 'mod', 'quantum computing company' -> 'company'."""
     words = _tokens(entity)
@@ -90,9 +98,28 @@ class Validator:
         toks = ev.split()
         return bool(toks) and sum(t in page_tokens for t in toks) / len(toks) >= self.min_overlap
 
-    def value_grounded(self, value: str, evidence: str, page: Page, is_date: bool) -> bool:
+    def near_name(self, v: str, name: str | None, page: Page, window: int = 250) -> bool:
+        """Is the normalised value within `window` characters of this row's name on the page?"""
+        page_norm, _ = self._page(page)
+        n = norm(name)
+        if not n.strip():
+            return False
+        start = page_norm.find(n)
+        while start != -1:
+            lo, hi = max(0, start - window), start + len(n) + window
+            if v in page_norm[lo:hi]:
+                return True
+            start = page_norm.find(n, start + 1)
+        return False
+
+    def value_grounded(self, value: str, evidence: str, page: Page, is_date: bool,
+                       name: str | None = None) -> bool:
         page_norm, page_tokens = self._page(page)
         v = norm(value)
+        if short_number(value):
+            # "Home Alone 2003": 2003 was on the page, but for another film. A short number (year,
+            # score, time) must be in the quote or next to this row's name, not just anywhere.
+            return v in norm(evidence) or self.near_name(v, name, page)
         if v.strip() and v in page_norm:
             return True
         toks = v.split()
@@ -133,7 +160,8 @@ class Validator:
                 report["kept_unverified"] += 1
             for name in self.plan.field_names:
                 value = out.get(name)
-                if value and not self.value_grounded(value, evidence, page, name in date_fields):
+                if value and not self.value_grounded(value, evidence, page, name in date_fields,
+                                                     name=out.get(key_fields[-1])):
                     if self.strict:
                         out[name] = None
                         report["values_removed_not_on_page"] += 1
@@ -188,5 +216,26 @@ class Validator:
                 report["kept_without_date"] += 1
             report["kept"] += 1
             kept.append(out)
+        self._blank_boilerplate(kept, key_fields, report)
         return kept, dict(report)
+
+    def _blank_boilerplate(self, rows: list[dict], key_fields: list[str], report: Counter, min_rows: int = 5) -> None:
+        """'The table shows 25 of the 322 telecom companies…' as the description of 13 companies: a
+        sentence about the page, not about each row. Blanked when one page gives the same value to
+        `min_rows`+ different items and the value does not name the item."""
+        name_key = key_fields[-1]
+        for field in self.plan.field_names:
+            if field in key_fields or (self.plan.field(field) and self.plan.field(field).type != "string"):
+                continue
+            seen: dict[tuple[str, str], set[str]] = {}
+            for r in rows:
+                v = r.get(field)
+                if isinstance(v, str) and len(v) > 40:
+                    seen.setdefault((r.get("source_url", ""), v), set()).add(norm(r.get(name_key)))
+            boiler = {k for k, names in seen.items() if len(names) >= min_rows}
+            for r in rows:
+                v = r.get(field)
+                if (r.get("source_url", ""), v) in boiler and norm(r.get(name_key)).strip() not in norm(v):
+                    r[field] = None
+                    report["values_removed_page_boilerplate"] += 1
 

@@ -154,3 +154,78 @@ def test_rows_named_after_a_country_are_not_items():
     kept, _ = Validator(countries).validate([{"name": "Luxembourg", "source_url": page.url,
                                              "evidence": "Luxembourg 1,204"}], {page.url: page})
     assert len(kept) == 1
+
+
+# ------------------------------------------------------------------ Christmas films, EVs, South Africa
+
+from datseekr.validation.filters import apply_filters, page_context, page_says  # noqa: E402
+from datseekr.validation.validator import short_number  # noqa: E402
+
+FILMS = ("Home Alone (1990) is a comedy about a boy left behind. " + "x " * 200 +
+         "Klaus is an animated film from Netflix. " + "y " * 200 + "The Polar Express came out in 2004. "
+         "Elf 2003 stars Will Ferrell.")
+
+
+def _film_plan():
+    return ResearchPlan(intent="x", entity="christmas movie", key_fields=["title"],
+                        fields=[FieldSpec(name="title"), FieldSpec(name="year")])
+
+
+def test_short_numbers_must_be_near_the_row_name():
+    page = Page(url="https://f.example", text=FILMS)
+    recs = [{"title": "Home Alone", "year": "2003", "source_url": page.url, "evidence": "Home Alone (1990)"},
+            {"title": "Home Alone", "year": "1990", "source_url": page.url, "evidence": "Home Alone (1990)"},
+            {"title": "Elf", "year": "2003", "source_url": page.url, "evidence": "Elf stars Will Ferrell"},
+            {"title": "Klaus", "year": "2003", "source_url": page.url, "evidence": "Klaus is an animated film"}]
+    kept, report = Validator(_film_plan()).validate(recs, {page.url: page})
+    assert [r["year"] for r in kept] == [None, "1990", "2003", None]
+    assert report["values_removed_not_on_page"] == 2
+
+
+def test_short_number_detection():
+    assert all(short_number(v) for v in ["2003", "8.5", "94%", "2:07:12", "120 min", "512 GB"])
+    assert not any(short_number(v) for v in ["Galaxy S25", "March 2025", "2025-03-01", None, ""])
+
+
+def test_page_title_proves_a_region_condition():
+    eu = FieldFilter(field="country", values=["Europe"])
+    assert page_says(page_context("Best-selling electric cars in Europe 2025", "https://x.example/ev"), eu)
+    assert not page_says(page_context("Best EVs in Europe and the US", "https://x.example/ev"), eu)
+    assert not page_says(page_context("Top EVs 2025", "https://x.example/ev"), eu)
+    za = FieldFilter(field="country", values=["South Africa"])
+    assert page_says(page_context("List of Telecom Companies", "https://c.example/south-africa/telecom"), za)
+
+
+def test_rows_without_a_place_are_kept_when_the_page_is_about_it():
+    plan = ResearchPlan(intent="x", entity="electric car", key_fields=["model"],
+                        fields=[FieldSpec(name="model"), FieldSpec(name="country")],
+                        filters=[FieldFilter(field="country", values=["Europe"])])
+    rows = [{"model": "Tesla Model Y", "country": None, "sources": ["https://a.example/ev-europe"]},
+            {"model": "BYD Seal", "country": None, "sources": ["https://b.example/top"]},
+            {"model": "Ford F-150 Lightning", "country": "United States", "sources": ["https://a.example/ev-europe"]}]
+    ctx = {"https://a.example/ev-europe": page_context("Best-selling EVs in Europe", "https://a.example/ev-europe"),
+           "https://b.example/top": page_context("Top EVs", "https://b.example/top")}
+    kept, report = apply_filters(rows, plan, contexts=ctx)
+    assert [r["model"] for r in kept] == ["Tesla Model Y"]
+    assert report["kept_filter_from_page_title"] == 1
+
+
+def test_one_sentence_about_the_page_is_not_every_row_description():
+    plan = ResearchPlan(intent="x", entity="telecom company", key_fields=["name"],
+                        fields=[FieldSpec(name="name"), FieldSpec(name="description")])
+    boiler = "The table shows 25 of the 322 telecom companies in South Africa"
+    names = ["Cell C", "Telkom", "Siemens", "Azoza", "Foneworx"]
+    page = Page(url="https://c.example", text=boiler + " " + " ".join(names) + " Vodacom is the largest operator.")
+    recs = [{"name": n, "description": boiler, "source_url": page.url, "evidence": n} for n in names]
+    recs.append({"name": "Vodacom", "description": "Vodacom is the largest operator.", "source_url": page.url,
+                 "evidence": "Vodacom is the largest operator."})
+    kept, report = Validator(plan).validate(recs, {page.url: page})
+    assert [r["description"] for r in kept][:5] == [None] * 5
+    assert kept[5]["description"] == "Vodacom is the largest operator."
+    assert report["values_removed_page_boilerplate"] == 5
+
+
+def test_markdown_leftovers_are_removed_from_values():
+    from datseekr.scraping.extractor import _clean_value
+    assert _clean_value("vidaecaffe.\n**\n**\n**") == "vidaecaffe."
+    assert _clean_value("**") is None

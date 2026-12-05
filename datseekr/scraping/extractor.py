@@ -267,5 +267,6 @@ def _clean_value(value):
         value = str(value)
     if not isinstance(value, str):
         return None
-    value = value.strip()
-    return None if value.lower() in _NULLS else value
+    # Markdown leftovers: 'vidaecaffe.\n**\n**' (companydata.com cards).
+    value = re.sub(r"\s+", " ", re.sub(r"\*\*|__", " ", value)).strip(" *_|")
+    return None if not value or value.lower() in _NULLS else value
