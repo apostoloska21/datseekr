@@ -17,6 +17,7 @@ _REASONS = {
     "dropped_key_repeated": "identifying fields are all the same name (e.g. brand = model)",
     "kept_filter_from_page_title": "kept: the row gives no place, but the page title/address names the requested one (e.g. '... in South Africa')",
     "values_removed_page_boilerplate": "single values removed: the same sentence about the page given to 5+ items",
+    "values_removed_not_a_link": "single values removed: a link column value that is not a web address (e.g. 'siemens.')",
     "dropped_place_name": "the name is only a country or region (e.g. 'Luxembourg' as an electric car)",
     "dropped_category_heading": "a category heading, not one item (e.g. 'Career Mods' when one row is a mod)",
     "dropped_off_topic": "not the kind of item asked for (topic check)",

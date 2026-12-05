@@ -31,6 +31,15 @@ def _tokens(text: str) -> list[str]:
 _SHORT_NUMBER = re.compile(r"^[^\w]*[\d][\d.,:/%]*\s*[a-z%]{0,4}[^\w]*$", re.I)
 
 
+_LINK_FIELD = re.compile(r"(url|link|website|homepage|web_site|site)$", re.I)
+_URL = re.compile(r"^(https?://)?(www\.)?[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?([/?#]\S*)?$", re.I)
+
+
+def looks_like_url(value: str | None) -> bool:
+    """'https://siemens.co.za', 'vodacom.co.za/about' -> True; 'siemens.', 'Visit site' -> False."""
+    return bool(value) and bool(_URL.match(str(value).strip()))
+
+
 def short_number(value: str | None) -> bool:
     """'2003', '8.5', '94%', '2:07:12', '120 min': short enough to appear on a page by chance."""
     return bool(value) and len(str(value).strip()) <= 10 and bool(_SHORT_NUMBER.match(str(value).strip()))
@@ -98,6 +107,10 @@ class Validator:
         toks = ev.split()
         return bool(toks) and sum(t in page_tokens for t in toks) / len(toks) >= self.min_overlap
 
+    def _is_link_field(self, name: str) -> bool:
+        spec = self.plan.field(name)
+        return (spec is not None and spec.type == "url") or bool(_LINK_FIELD.search(name))
+
     def near_name(self, v: str, name: str | None, page: Page, window: int = 250) -> bool:
         """Is the normalised value within `window` characters of this row's name on the page?"""
         page_norm, _ = self._page(page)
@@ -160,6 +173,11 @@ class Validator:
                 report["kept_unverified"] += 1
             for name in self.plan.field_names:
                 value = out.get(name)
+                # 'siemens.' as a website (companydata.com shows a shortened link): not an address.
+                if value and self._is_link_field(name) and not looks_like_url(value):
+                    out[name] = None
+                    report["values_removed_not_a_link"] += 1
+                    continue
                 if value and not self.value_grounded(value, evidence, page, name in date_fields,
                                                      name=out.get(key_fields[-1])):
                     if self.strict:

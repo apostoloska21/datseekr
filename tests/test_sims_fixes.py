@@ -229,3 +229,17 @@ def test_markdown_leftovers_are_removed_from_values():
     from datseekr.scraping.extractor import _clean_value
     assert _clean_value("vidaecaffe.\n**\n**\n**") == "vidaecaffe."
     assert _clean_value("**") is None
+
+
+def test_link_columns_keep_only_web_addresses():
+    from datseekr.validation.validator import looks_like_url
+    assert all(looks_like_url(v) for v in ["https://siemens.co.za", "vodacom.co.za/about", "www.mtn.co.za"])
+    assert not any(looks_like_url(v) for v in ["siemens.", "Visit site", "telkom", None])
+    plan = ResearchPlan(intent="x", entity="telecom company", key_fields=["name"],
+                        fields=[FieldSpec(name="name"), FieldSpec(name="website")])
+    page = Page(url="https://c.example", text="Siemens (PTY) LTD siemens. Vodacom vodacom.co.za")
+    recs = [{"name": "Siemens (PTY) LTD", "website": "siemens.", "source_url": page.url, "evidence": "Siemens (PTY) LTD"},
+            {"name": "Vodacom", "website": "vodacom.co.za", "source_url": page.url, "evidence": "Vodacom vodacom.co.za"}]
+    kept, report = Validator(plan).validate(recs, {page.url: page})
+    assert [r["website"] for r in kept] == [None, "vodacom.co.za"]
+    assert report["values_removed_not_a_link"] == 1

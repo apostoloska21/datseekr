@@ -121,6 +121,7 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | "Electric cars sold in Europe": 95 cars dropped as "no country"; "telecom companies in South Africa": 47 dropped | pages list items without a country per row | a region/country condition also holds when the page's own title or address names it and no other place ("Best-selling EVs in Europe", `/south-africa/`); report: `kept_filter_from_page_title` |
 | "The table shows 25 of the 322 telecom companies…" as the description of 13 companies | one sentence about the page copied into every row | a long string value given by one page to 5+ different items, not naming the item, is blanked (`values_removed_page_boilerplate`) |
 | website "vidaecaffe.\n**\n**" | markdown leftovers in values | `_clean_value` strips `**`/`__`, collapses whitespace |
+| website "siemens.", "telkom." (companydata.com) | the page shows a shortened link text | link columns (type url, or names ending in url/link/website/homepage) keep only values that look like a web address (`values_removed_not_a_link`) |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 
 ## Working rules for Claude
