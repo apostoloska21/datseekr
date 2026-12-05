@@ -28,6 +28,28 @@ def _tokens(text: str) -> list[str]:
     return norm(text).split()
 
 
+def entity_noun(entity: str) -> str:
+    """'sims4 mod' -> 'mod', 'quantum computing company' -> 'company'."""
+    words = _tokens(entity)
+    return words[-1] if words else ""
+
+
+def _plural(noun: str) -> set[str]:
+    if not noun:
+        return set()
+    if noun.endswith("y") and len(noun) > 2 and noun[-2] not in "aeiou":
+        return {noun[:-1] + "ies"}
+    if noun.endswith(("s", "x", "ch", "sh")):
+        return {noun + "es"}
+    return {noun + "s"}
+
+
+def is_category_name(name: str | None, entity: str) -> bool:
+    """A name that ends with the plural of what one row is ('Build Mode Mods' for a mod) names a group."""
+    words = _tokens(name or "")
+    return len(words) >= 2 and words[-1] in _plural(entity_noun(entity))
+
+
 class Validator:
     """strict=True (default): drop rows whose evidence is not on the page and blank values not on the
     page. strict=False: keep them, with verified=False."""
@@ -114,6 +136,10 @@ class Validator:
             # brand="AEG", model="AEG": a list of groups (brands, venues...), not of items.
             if len(key_fields) > 1 and len({norm(out[k]) for k in key_fields}) == 1:
                 report["dropped_key_repeated"] += 1
+                continue
+            # "Career Mods", "CAS Mods" on a page of Sims mods: a category heading, not one item.
+            if is_category_name(out[key_fields[-1]], self.plan.entity):
+                report["dropped_category_heading"] += 1
                 continue
             # Dates: reject "expected/coming soon", normalise, apply range and future rules.
             reject = None
