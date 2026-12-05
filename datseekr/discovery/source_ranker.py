@@ -14,6 +14,9 @@ DEFAULT_BLOCKED = {
 }
 SKIP_EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".gif", ".zip", ".mp4", ".mp3", ".doc", ".docx", ".xls", ".xlsx")
 REFERENCE_DOMAINS = {"wikipedia.org": 0.6}
+# Search-ad redirects (e.g. bing.com/aclick?...): adverts, not pages with data.
+_AD_REDIRECT = re.compile(r"^https?://(?:www\.)?(?:bing\.com/aclick|duckduckgo\.com/y\.js|"
+                          r"(?:[\w-]+\.)*googleadservices\.com/|(?:[\w-]+\.)*doubleclick\.net/)", re.I)
 _TRACKING = re.compile(r"^(utm_|fbclid|gclid|mc_|ref$|ref_)")
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP = {"the", "and", "for", "from", "with", "find", "of", "to", "in", "a", "an", "between", "extract", "date", "dates"}
@@ -75,7 +78,7 @@ class SourceRanker:
         seen = seen or set()
         best: dict[str, Source] = {}
         for hit in hits:
-            if not hit.url.startswith(("http://", "https://")):
+            if not hit.url.startswith(("http://", "https://")) or _AD_REDIRECT.match(hit.url):
                 continue
             url = normalize_url(hit.url)
             if url in seen or urlsplit(url).path.lower().endswith(SKIP_EXTENSIONS):

@@ -87,6 +87,11 @@ def test_invented_llm_filters_are_ignored():
     assert resolve_filters(plan, "Best World of Warcraft addons for mage players").filters == []
     stated = _plan(["title", "venue"], ["title"], [FieldFilter(field="venue", values=["NeurIPS", "ICML"])])
     assert resolve_filters(stated, "RAG papers at NeurIPS 2024").filters == stated.filters
+    # the topic itself is not a condition (Jupyter run 2026-12-05: 1 row left of 174)
+    topic = _plan(["name", "country", "description"], ["name"],
+                  [FieldFilter(field="description", values=["developing quantum computers"])])
+    assert resolve_filters(topic, "Find European companies developing quantum computers").filters == [
+        FieldFilter(field="country", values=["europe"])]
     europe = _plan(["company", "country"], ["company"], [EUROPE])
     assert resolve_filters(europe, "Find European companies").filters == [EUROPE]
 
@@ -166,3 +171,13 @@ def test_european_companies_end_to_end(monkeypatch):
     assert v["dropped_filter_mismatch"] == 1 and v["dropped_filter_unknown"] == 1
     assert "Condition: `country` in europe" in result.research_report
     assert "not in Europe" in result.research_report
+
+
+def test_search_ads_are_not_scraped():
+    from datseekr.discovery.source_ranker import SourceRanker
+    from datseekr.schemas.models import SearchResult
+    hits = [SearchResult(url="https://bing.com/aclick?ld=abc&u=aHR0cHM", title="Ad"),
+            SearchResult(url="https://duckduckgo.com/y.js?ad_provider=x", title="Ad"),
+            SearchResult(url="https://dealroom.co/lists/quantum-computing-startups-europe", title="List")]
+    ranked = SourceRanker().rank(hits, COMPANIES)
+    assert [s.url for s in ranked] == ["https://dealroom.co/lists/quantum-computing-startups-europe"]
