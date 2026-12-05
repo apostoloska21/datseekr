@@ -7,7 +7,8 @@ import re
 from datetime import date
 
 from ..llm.base import BaseLLM, LLMError
-from ..schemas.models import FieldSpec, ResearchPlan
+from ..schemas.models import FieldFilter, FieldSpec, ResearchPlan
+from ..validation.regions import expand_region, place_field, regions_in_query
 
 log = logging.getLogger("datseekr")
 
@@ -42,6 +43,14 @@ PLAN_SCHEMA = {
         "coverage_targets": {"type": "array", "items": {"type": "string"}},
         "preferred_domains": {"type": "array", "items": {"type": "string"}},
         "search_queries": {"type": "array", "items": {"type": "string"}},
+        "filters": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"field": {"type": "string"}, "values": {"type": "array", "items": {"type": "string"}}},
+                "required": ["field", "values"],
+            },
+        },
     },
     "required": ["intent", "entity", "fields", "key_fields", "search_queries"],
 }
@@ -67,14 +76,21 @@ User research request:
 Produce a research plan as JSON:
 - intent: one sentence describing the goal.
 - entity: what ONE row of the output table is (e.g. "smartphone model").
-- fields: the columns, snake_case names, with a description and type (string/date/number/url).
-- key_fields: the fields that identify a row uniquely (e.g. ["brand", "model"]).
+- fields: 3-6 columns, snake_case names, with a description and type (string/date/number/url).
+  Choose only facts that web pages state plainly and the same way on every page: names, a short
+  description, dates/years, country, category, link. Prefer "description" over opinion or score
+  columns (rating, score, reviews, popularity, pros/cons) unless the user asks for them.
+- key_fields: the fields that identify a row: usually only the name field; add a second one only when
+  the name alone is not unique (e.g. ["brand", "model"]). Never a category, type or description.
 - date_field: the date field the time range applies to, or null.
 - start_year / end_year: the requested time range, or null.
 - exclude_future: true if the user wants only things that already happened (e.g. "released", "launched").
 - coverage_field: the field that shows how broad the research is (e.g. "brand"), or null.
 - coverage_targets: up to 15 values of coverage_field that a complete answer should include (used only to search).
 - preferred_domains: up to 5 websites likely to publish this data in tables or lists.
+- filters: conditions in the request that every row must meet, as {{"field": <one of your fields>,
+  "values": [allowed values]}}. Example: "European companies" -> {{"field": "country", "values": ["Europe"]}}
+  (a region name stands for all its countries). Only conditions the user actually stated; else [].
 The request may be written in any language (e.g. Macedonian). Always use English snake_case field names.
 - search_queries: {max_queries} diverse web search queries, mostly in English; if the request is not in
   English or concerns a non-English region, also add 1-2 queries in that language. Queries must be
@@ -145,6 +161,7 @@ class Planner:
             coverage_targets=[str(t) for t in data.get("coverage_targets") or []][:15],
             preferred_domains=[str(d) for d in data.get("preferred_domains") or []][:5],
             search_queries=list(dict.fromkeys(queries))[: self.max_queries],
+            filters=_filters(data.get("filters"), names),
         )
 
     def fallback(self, query: str, fields: list[str] | None = None) -> ResearchPlan:
@@ -162,6 +179,43 @@ class Planner:
             date_field=next((n for n in date_fields if "release" in n), date_fields[0] if date_fields else None),
             date_range=rng, exclude_future=_wants_past(query), search_queries=queries,
         )
+
+
+def _filters(raw, names: list[str]) -> list[FieldFilter]:
+    out = []
+    for f in raw or []:
+        if isinstance(f, dict) and _snake(str(f.get("field", ""))) in names:
+            values = [str(v).strip() for v in f.get("values") or [] if str(v).strip()]
+            if values:
+                out.append(FieldFilter(field=_snake(f["field"]), values=values))
+    return out
+
+
+def _stated_in(flt: FieldFilter, query: str, regions: list[str]) -> bool:
+    """An LLM filter is kept only when the request itself states it: one of its values is written in
+    the request ("Germany", "NeurIPS") or is a region the request names ("European" -> Europe).
+    A small model sometimes invents conditions (category in [ui, combat]); those are ignored."""
+    q = " " + " ".join(re.sub(r"[^\w]+", " ", query.lower()).split()) + " "
+    for v in flt.values:
+        region = expand_region(v)
+        if region is not None and any(expand_region(r) == region for r in regions):
+            return True
+        k = " ".join(re.sub(r"[^\w]+", " ", v.lower()).split())
+        if k and f" {k} " in q:
+            return True
+    return False
+
+
+def resolve_filters(plan: ResearchPlan, query: str) -> ResearchPlan:
+    """Keep only filters on existing columns, and add region filters the request states plainly
+    ("European ...", "европски ...") even when the LLM forgot them. Runs after recipe/user overrides."""
+    names = plan.field_names
+    regions = regions_in_query(query)
+    filters = [f for f in plan.filters if f.field in names and _stated_in(f, query, regions)]
+    place = place_field(names)
+    if place and regions and not any(f.field == place for f in filters):
+        filters.append(FieldFilter(field=place, values=regions))
+    return plan.model_copy(update={"filters": filters})
 
 
 _LEAD = re.compile(r"^(please\s+)?(find|search( for)?|list(?!\s+of\b)|get|give me|show( me)?|collect|research)\s+", re.I)

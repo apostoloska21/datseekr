@@ -24,6 +24,15 @@ class FieldSpec(BaseModel):
     type: FieldType = "string"
 
 
+class FieldFilter(BaseModel):
+    """A condition from the request that every row must meet, e.g. "European" companies:
+    field="country", values=["Europe"]. A region name in values stands for all its countries.
+    Filters only remove rows, judged on the value that the scraped page states."""
+
+    field: str
+    values: list[str]
+
+
 class ResearchPlan(BaseModel):
     """Output of the Query Analyzer: what to look for and how to judge it."""
 
@@ -37,6 +46,7 @@ class ResearchPlan(BaseModel):
     coverage_field: str | None = Field(default=None, description="Field used to judge breadth, e.g. 'brand'")
     coverage_targets: list[str] = Field(default_factory=list, description="Values of coverage_field worth covering")
     preferred_domains: list[str] = Field(default_factory=list)
+    filters: list[FieldFilter] = Field(default_factory=list, description="Conditions rows must meet")
     search_queries: list[str] = Field(default_factory=list)
 
     @property

@@ -38,6 +38,7 @@ result.to_dataframe(); result.research_report; result.sources
 | Fetching | `fetcher="auto"`: httpx with an honest User-Agent; empty or 403 pages retried with Crawl4AI if installed; robots.txt never bypassed |
 | Columns | Planner infers them; user can force `fields=[...]`, `FieldSpec`s or a pydantic model; the user wins |
 | Strictness | Drop unproven rows by default; `strict=False` keeps them flagged. Topic check is opt-in (`topic_check=True`): it may drop off-topic rows, never adds |
+| Conditions (2026-12-05) | Conditions in the request ("European companies") become `plan.filters`; they only drop rows and are judged on the value the page states (country "Canada" -> dropped; no country on the page -> dropped when strict, flagged when `strict=False`). Region words (European/европски, Asian, EU…) are detected from the query even if the LLM forgets them. An LLM filter is kept only if the request states it (a value written in the query, or a region it names): qwen3:4b invented `category in [ui, combat, utility]` for WoW addons and dropped 41 rows |
 | Autonomous stop | `max_sources`, `max_iterations`, `target_rows`, `time_limit`, coverage gaps override an over-confident LLM |
 | Language | Queries in Macedonian (any language) accepted; search adds local-language queries |
 | Recipes | `products-release-dates`, `papers`, `companies`; `register_recipe()` for more |
@@ -101,6 +102,11 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | Dates like "March 11" (no year) | page omits the year | validator blanks non-dates (`values_removed_not_a_date`), row kept |
 | Wall clock 50 min but `duration_s` 30 min (2026-12-03) | the Mac slept 20 min (lid closed on battery: `pmset -g log` "Clamshell Sleep"); `time.monotonic()`/`perf_counter()` on macOS do not count sleep; `caffeinate -i` does not stop lid-close sleep | duration and `time_limit` now use the wall clock (`time.time()`); for long runs keep the Mac on the charger with the lid open |
 | "X Series" rows without a variant list stay as one row | page gives no model list | open |
+| "European companies" returned US, Canadian, Chinese companies (2026-12-05) | conditions in the request were only used for searching | `plan.filters` + `validation/filters.py` after merge; report shows `dropped_filter_mismatch` / `dropped_filter_unknown` |
+| "S Sparrow Quantum", "Q Quandela" (dealroom.co) | list page shows the first letter as an avatar | merge strips a single leading letter when the next word starts with it (first key field only) |
+| "UK" and "United Kingdom" as two countries | pages spell countries differently | country column (`country`, `hq_country`, `headquarters`…) is written in one spelling (`validation/regions.py`) |
+| "Bartender 4" / "Bartender4", "WeakAuras" / "WeakAuras 2" | spacing/punctuation differs between pages | spacing/case/punctuation variants are merged; names that differ by a word or number ("WeakAuras 2", "Details! Damage Meter") are NOT merged, because "iPhone 12" / "iPhone 12 Pro" must stay apart |
+| WoW run chose `rating`, `user_reviews` (mixed "140 Downloads", "high", "9") | planner picked opinion columns | planner prompt asks for 3-6 plain facts and prefers `description` over rating/score/reviews unless the user asks |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 
 ## Working rules for Claude
