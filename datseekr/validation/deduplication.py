@@ -7,7 +7,7 @@ from collections import Counter
 
 from ..schemas.models import ResearchPlan
 from .regions import canonical_country, place_field
-from .validator import norm
+from .validator import entity_noun, norm
 
 
 def _compact(text: str) -> str:
@@ -187,12 +187,43 @@ def _date_precision(value: str) -> int:
     return 1 if "Q" in value else 0
 
 
+_TRAILING_PAREN = re.compile(r"\s*\([^()]*\)\s*$")
+_TYPE_WORDS = {"mod", "mods", "addon", "addons", "add", "on", "plugin", "plugins", "extension", "app"}
+
+
+def _alias_base(name: str, noun: str) -> str:
+    """'MC Command Center (MCCC)' -> 'mccommandcenter'; 'Slice of Life Mod' -> 'sliceoflife'."""
+    words = _TRAILING_PAREN.sub("", name).split()
+    while len(words) > 1 and (words[-1].lower() in _TYPE_WORDS or words[-1].lower() == noun):
+        words.pop()
+    return _compact(" ".join(words))
+
+
+def _unify_item_aliases(records: list[dict], field: str, entity: str) -> list[dict]:
+    """One item, one name: 'T.O.O.L.' / 'T.O.O.L. (Takes Objects Off Lot)' and 'Slice of Life' /
+    'Slice of Life Mod' become the longer spelling. Only for a single identifying field: with
+    brand + model, 'Note 13 5G (China)' is a different phone than 'Note 13 5G'."""
+    noun = entity_noun(entity)
+    names = {r[field] for r in records if isinstance(r.get(field), str) and r[field].strip()}
+    groups: dict[str, list[str]] = {}
+    for n in names:
+        b = _alias_base(n, noun)
+        if b:
+            groups.setdefault(b, []).append(n)
+    best = {n: max(ns, key=lambda x: (len(x), x)) for ns in groups.values() if len(ns) > 1 for n in ns}
+    if not best:
+        return records
+    return [{**r, field: best.get(r.get(field), r.get(field))} for r in records]
+
+
 def merge_records(records: list[dict], plan: ResearchPlan) -> list[dict]:
     key_fields = plan.key_fields or plan.field_names[:1]
     date_fields = {f.name for f in plan.fields if f.type == "date"}
     records = _clean_names(records, key_fields, place_field(plan.field_names))
     records = _unify_spelling(records, [f for f in plan.field_names if f not in date_fields])
     records = _split_rows(records, key_fields[-1])
+    if len(key_fields) == 1:
+        records = _unify_item_aliases(records, key_fields[0], plan.entity)
     if len(key_fields) > 1:  # the first key is the group (brand, company, venue...), never the item itself
         records = _unify_org_names(records, key_fields[0])
         records = _relabel_product_lines(records, key_fields[0], key_fields[1])

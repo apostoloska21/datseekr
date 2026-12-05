@@ -12,7 +12,9 @@ from __future__ import annotations
 from collections import Counter
 
 from ..schemas.models import FieldFilter, ResearchPlan
-from .regions import countries_in, expand_region
+import re
+
+from .regions import countries_in, expand_region, regions_in_query
 from .validator import norm
 
 
@@ -42,7 +44,35 @@ def _match(value: str | None, flt: FieldFilter) -> bool | None:
     return None if allowed_countries else False
 
 
-def apply_filters(rows: list[dict], plan: ResearchPlan, *, strict: bool = True) -> tuple[list[dict], dict]:
+def _allowed_countries(flt: FieldFilter) -> set[str]:
+    out: set[str] = set()
+    for v in flt.values:
+        out |= expand_region(v) or countries_in(v)
+    return out
+
+
+def page_context(title: str, url: str) -> str:
+    """'List of 458 Telecom Companies in South Africa' + 'companydata.com/south-africa/telecom' as text."""
+    path = re.sub(r"^https?://[^/]+", "", url or "")
+    return f"{title or ''} {re.sub(r'[-_/.]+', ' ', path)}"
+
+
+def page_says(context: str, flt: FieldFilter) -> bool:
+    """The page itself is about the allowed place: its title or address names it, and names no other
+    place. 'Best-selling EVs in Europe' proves 'in Europe' for every car on that page; this is still
+    evidence from the page, never from the model's memory."""
+    allowed = _allowed_countries(flt)
+    if not allowed or not context.strip():
+        return False
+    regions = [expand_region(r) or set() for r in regions_in_query(context)]
+    named = countries_in(context)
+    if not regions and not named:
+        return False
+    return all(r <= allowed for r in regions) and named <= allowed
+
+
+def apply_filters(rows: list[dict], plan: ResearchPlan, *, strict: bool = True,
+                  contexts: dict[str, str] | None = None) -> tuple[list[dict], dict]:
     report: Counter = Counter()
     if not plan.filters:
         return rows, {}
@@ -54,6 +84,13 @@ def apply_filters(rows: list[dict], plan: ResearchPlan, *, strict: bool = True) 
         if any(v is False for v in verdicts):
             report["dropped_filter_mismatch"] += 1
             continue
+        if contexts and any(v is None for v in verdicts):
+            ctx = [contexts.get(u, "") for u in row.get("sources") or [row.get("source_url", "")]]
+            new = [True if v is None and any(page_says(c, f) for c in ctx) else v
+                   for v, f in zip(verdicts, filters)]
+            if new != verdicts:
+                report["kept_filter_from_page_title"] += 1
+            verdicts = new
         if any(v is None for v in verdicts):
             if strict:
                 report["dropped_filter_unknown"] += 1
