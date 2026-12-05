@@ -166,3 +166,25 @@ def test_european_companies_end_to_end(monkeypatch):
     assert v["dropped_filter_mismatch"] == 1 and v["dropped_filter_unknown"] == 1
     assert "Condition: `country` in europe" in result.research_report
     assert "not in Europe" in result.research_report
+
+
+def test_topic_phrase_on_free_text_field_is_not_a_condition():
+    # 2026-12-05 Jupyter run: qwen3:4b added description in ["developing quantum computers"],
+    # which dropped 108 of 109 rows.
+    q = "Find European companies developing quantum computers"
+    plan = _plan(["name", "country", "description"], ["name"],
+                 [FieldFilter(field="description", values=["developing quantum computers"]),
+                  FieldFilter(field="country", values=["Europe"])])
+    assert [f.field for f in resolve_filters(plan, q).filters] == ["country"]
+    phrase = _plan(["name", "category"], ["name"],
+                   [FieldFilter(field="category", values=["developing quantum computers"])])
+    assert resolve_filters(phrase, q).filters == []
+
+
+def test_search_ads_are_not_sources():
+    from datseekr.discovery.source_ranker import SourceRanker
+    from datseekr.schemas.models import SearchResult
+    hits = [SearchResult(url="https://bing.com/aclick?ld=abc&u=xyz", title="Quantum ad"),
+            SearchResult(url="https://dealroom.co/lists/quantum-computing-startups-europe", title="Quantum")]
+    out = SourceRanker().rank(hits, COMPANIES)
+    assert [s.url for s in out] == ["https://dealroom.co/lists/quantum-computing-startups-europe"]

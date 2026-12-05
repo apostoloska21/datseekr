@@ -107,6 +107,8 @@ pip install -e ".[browser]" && crawl4ai-setup   # optional: real browser for 403
 | "UK" and "United Kingdom" as two countries | pages spell countries differently | country column (`country`, `hq_country`, `headquarters`…) is written in one spelling (`validation/regions.py`) |
 | "Bartender 4" / "Bartender4", "WeakAuras" / "WeakAuras 2" | spacing/punctuation differs between pages | spacing/case/punctuation variants are merged; names that differ by a word or number ("WeakAuras 2", "Details! Damage Meter") are NOT merged, because "iPhone 12" / "iPhone 12 Pro" must stay apart |
 | WoW run chose `rating`, `user_reviews` (mixed "140 Downloads", "high", "9") | planner picked opinion columns | planner prompt asks for 3-6 plain facts and prefers `description` over rating/score/reviews unless the user asks |
+| Jupyter run 2026-12-05: "European quantum companies" gave 1 row (108 dropped as "do not meet a condition") | qwen3:4b added `description in ["developing quantum computers"]`; the phrase is in the query, so the "stated in the request" check let it through | filters on free-text columns (description, summary, focus, title…) and plain values longer than 2 words are ignored; only names ("Germany", "NeurIPS") and regions count |
+| A `bing.com/aclick?...` ad link listed as a source | search engines return paid redirects | ad URLs (Bing aclick, DuckDuckGo y.js, Google aclk) are skipped by the ranker |
 | `DependencyWarning: SOCKS support …` | harmless urllib3 warning (a SOCKS proxy is configured in the environment) | ignore, or `pip install pysocks` |
 
 ## Working rules for Claude
