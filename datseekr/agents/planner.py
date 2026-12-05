@@ -202,16 +202,28 @@ def _stated_in(flt: FieldFilter, query: str, regions: list[str]) -> bool:
     ("European" -> Europe) or a proper name written in the request ("Germany", "NeurIPS").
     A small model sometimes invents conditions (category in [ui, combat]) or turns the topic itself
     into one (description in ["developing quantum computers"], 2026-12-05: 1 row left of 174);
-    those are ignored. Lowercase phrases are the topic, not a condition."""
+    those are ignored. Lowercase phrases are the topic, not a condition, and so is a name that is
+    not introduced by in/from/at/by... ("Christmas movies", "Sims 4 mods")."""
     q = " " + " ".join(re.sub(r"[^\w]+", " ", query).split()) + " "
     for v in flt.values:
         region = expand_region(v)
         if region is not None and any(expand_region(r) == region for r in regions):
             return True
         k = " ".join(re.sub(r"[^\w]+", " ", v).split())
-        if k and k[0].isupper() and len(k.split()) <= 3 and f" {k} " in q:
+        # The name must follow "in/from/at/by/..." ("companies in Germany", "papers at NeurIPS"); a
+        # name that is part of the topic ("Christmas movies") is not a condition: genre=Christmas
+        # dropped all 79 films on 2026-12-05 because no page writes a genre.
+        if k and k[0].isupper() and len(k.split()) <= 3 and _introduced(k, q):
             return True
     return False
+
+
+_PREP = r"(?:in|from|at|by|on|during|for|within|inside|во|од|на|за)"
+
+
+def _introduced(name: str, query: str) -> bool:
+    """'companies in Germany' -> True for 'Germany'; 'Christmas movies' -> False for 'Christmas'."""
+    return re.search(rf"\b{_PREP}\s+(?:the\s+)?{re.escape(name)}\b", query, re.I) is not None
 
 
 def resolve_filters(plan: ResearchPlan, query: str) -> ResearchPlan:

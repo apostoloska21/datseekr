@@ -44,6 +44,16 @@ def _plural(noun: str) -> set[str]:
     return {noun + "s"}
 
 
+_PLACE_ENTITY = re.compile(r"(country|countries|nation|region|city|cities|state|place|destination|"
+                           r"location|market|territor)", re.I)
+
+
+def is_place_name(name: str | None) -> bool:
+    """The whole name is a country or region ('Luxembourg', 'Europe')."""
+    from .regions import canonical_country, expand_region
+    return bool(name) and (canonical_country(name) is not None or expand_region(name) is not None)
+
+
 def is_category_name(name: str | None, entity: str) -> bool:
     """A name that ends with the plural of what one row is ('Build Mode Mods' for a mod) names a group."""
     words = _tokens(name or "")
@@ -140,6 +150,10 @@ class Validator:
             # "Career Mods", "CAS Mods" on a page of Sims mods: a category heading, not one item.
             if is_category_name(out[key_fields[-1]], self.plan.entity):
                 report["dropped_category_heading"] += 1
+                continue
+            # "Luxembourg", "Switzerland" as electric cars: rows from a sales-by-country table.
+            if is_place_name(out[key_fields[-1]]) and not _PLACE_ENTITY.search(self.plan.entity):
+                report["dropped_place_name"] += 1
                 continue
             # Dates: reject "expected/coming soon", normalise, apply range and future rules.
             reject = None

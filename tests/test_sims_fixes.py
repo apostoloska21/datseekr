@@ -113,3 +113,44 @@ def test_category_headings_are_not_items():
         [_rec("Career Mods"), _rec("Slice of Life Mod", desc="adds emotions")], {page.url: page})
     assert [r["name"] for r in kept] == ["Slice of Life Mod"]
     assert report["dropped_category_heading"] == 1
+
+
+# ------------------------------------------------------------------ 5 topics run (2026-12-05 evening)
+
+from datseekr.agents.planner import resolve_filters  # noqa: E402
+from datseekr.schemas.models import FieldFilter  # noqa: E402
+
+
+def _films_plan(filters):
+    return ResearchPlan(intent="x", entity="christmas movie", key_fields=["title"], filters=filters,
+                        fields=[FieldSpec(name="title"), FieldSpec(name="genre"), FieldSpec(name="country")])
+
+
+def test_a_name_that_is_part_of_the_topic_is_not_a_condition():
+    # genre=Christmas dropped all 79 films: no page writes a genre column.
+    plan = _films_plan([FieldFilter(field="genre", values=["Christmas"])])
+    assert resolve_filters(plan, "Best Christmas movies of all time").filters == []
+
+
+def test_a_name_after_in_from_at_is_a_condition():
+    plan = _films_plan([FieldFilter(field="country", values=["Germany"])])
+    assert resolve_filters(plan, "Christmas movies made in Germany").filters == plan.filters
+    venue = ResearchPlan(intent="x", entity="paper", key_fields=["title"],
+                         fields=[FieldSpec(name="title"), FieldSpec(name="venue")],
+                         filters=[FieldFilter(field="venue", values=["NeurIPS"])])
+    assert resolve_filters(venue, "RAG papers at NeurIPS 2024").filters == venue.filters
+    assert resolve_filters(venue, "NeurIPS RAG papers").filters == []
+
+
+def test_rows_named_after_a_country_are_not_items():
+    plan = ResearchPlan(intent="x", entity="electric car model", key_fields=["model"],
+                        fields=[FieldSpec(name="model"), FieldSpec(name="battery_range")])
+    page = Page(url="https://a.example/ev", text="Luxembourg 1,204\nTesla Model Y 512 km range")
+    recs = [{"model": "Luxembourg", "source_url": page.url, "evidence": "Luxembourg 1,204"},
+            {"model": "Tesla Model Y", "source_url": page.url, "evidence": "Tesla Model Y 512 km range"}]
+    kept, report = Validator(plan).validate(recs, {page.url: page})
+    assert [r["model"] for r in kept] == ["Tesla Model Y"] and report["dropped_place_name"] == 1
+    countries = ResearchPlan(intent="x", entity="country", key_fields=["name"], fields=[FieldSpec(name="name")])
+    kept, _ = Validator(countries).validate([{"name": "Luxembourg", "source_url": page.url,
+                                             "evidence": "Luxembourg 1,204"}], {page.url: page})
+    assert len(kept) == 1

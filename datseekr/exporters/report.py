@@ -15,6 +15,7 @@ _REASONS = {
     "dropped_no_page": "page text unavailable",
     "values_removed_not_a_date": "date values without a year or not a date (value blanked, row kept)",
     "dropped_key_repeated": "identifying fields are all the same name (e.g. brand = model)",
+    "dropped_place_name": "the name is only a country or region (e.g. 'Luxembourg' as an electric car)",
     "dropped_category_heading": "a category heading, not one item (e.g. 'Career Mods' when one row is a mod)",
     "dropped_off_topic": "not the kind of item asked for (topic check)",
     "dropped_filter_mismatch": "do not meet a condition of the request (e.g. country not in Europe)",
