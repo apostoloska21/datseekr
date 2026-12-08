@@ -12,3 +12,9 @@ build/
 *.xlsx
 !examples/*.csv
 output/
+
+# secrets: never commit
+.env
+.env.*
+*.pem
+.pypirc
