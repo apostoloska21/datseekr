@@ -69,6 +69,23 @@ User query ─► Planner (intent, fields, date range, queries)
 ## Install
 
 ```bash
+pip install datseekr
+ollama pull qwen3:4b          # the local LLM; keep the Ollama app running
+```
+
+Works in a script, a terminal or a Jupyter notebook cell:
+
+```python
+import datseekr
+res = datseekr.scrape("Find European companies developing quantum computers", mode="ai", time_limit=600)
+res.to_dataframe()
+```
+
+Optional real browser for pages that block plain requests: `pip install "datseekr[browser]" && crawl4ai-setup`.
+
+### From source (to develop datseekr)
+
+```bash
 git clone https://github.com/apostoloska21/datseekr.git && cd datseekr
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
@@ -77,7 +94,7 @@ pytest                        # offline tests, no network or Ollama needed
 python examples/phone_release_dates.py
 ```
 
-JavaScript-heavy sites: `pip install -e ".[browser]" && crawl4ai-setup`. The default `fetcher="auto"` then
+JavaScript-heavy sites (from source): `pip install -e ".[browser]" && crawl4ai-setup`. The default `fetcher="auto"` then
 retries empty or 403 pages with a real browser automatically (robots.txt is never bypassed).
 
 Command line:
