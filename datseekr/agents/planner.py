@@ -8,7 +8,7 @@ from datetime import date
 
 from ..llm.base import BaseLLM, LLMError
 from ..schemas.models import FieldFilter, FieldSpec, ResearchPlan
-from ..validation.regions import expand_region, place_field, regions_in_query
+from ..validation.regions import canonical_country, countries_in_query, expand_region, place_field, regions_in_query
 
 log = logging.getLogger("datseekr")
 
@@ -197,7 +197,7 @@ def _filters(raw, names: list[str]) -> list[FieldFilter]:
     return out
 
 
-def _stated_in(flt: FieldFilter, query: str, regions: list[str]) -> bool:
+def _stated_in(flt: FieldFilter, query: str, regions: list[str], countries: list[str] = ()) -> bool:
     """An LLM filter is kept only when the request itself states it: a region the request names
     ("European" -> Europe) or a proper name written in the request ("Germany", "NeurIPS").
     A small model sometimes invents conditions (category in [ui, combat]) or turns the topic itself
@@ -206,6 +206,8 @@ def _stated_in(flt: FieldFilter, query: str, regions: list[str]) -> bool:
     not introduced by in/from/at/by... ("Christmas movies", "Sims 4 mods")."""
     q = " " + " ".join(re.sub(r"[^\w]+", " ", query).split()) + " "
     for v in flt.values:
+        if canonical_country(v) and canonical_country(v) in countries:  # "South African" -> South Africa
+            return True
         region = expand_region(v)
         if region is not None and any(expand_region(r) == region for r in regions):
             return True
@@ -226,15 +228,25 @@ def _introduced(name: str, query: str) -> bool:
     return re.search(rf"\b{_PREP}\s+(?:the\s+)?{re.escape(name)}\b", query, re.I) is not None
 
 
-def resolve_filters(plan: ResearchPlan, query: str) -> ResearchPlan:
-    """Keep only filters on existing columns, and add region filters the request states plainly
-    ("European ...", "европски ...") even when the LLM forgot them. Runs after recipe/user overrides."""
-    names = plan.field_names
+def resolve_filters(plan: ResearchPlan, query: str, *, add_place_field: bool = False) -> ResearchPlan:
+    """Keep only filters on existing columns, and add the place the request states plainly
+    ("European ...", "in South Africa", "South African ...", "европски ...") even when the LLM forgot
+    it. A country wins over a region: "South African" is South Africa, not all of Africa.
+    add_place_field=True adds a "country" column when the plan has none (only when the user did not
+    choose the columns), so that the condition can be checked on what each page states."""
     regions = regions_in_query(query)
-    filters = [f for f in plan.filters if f.field in names and _stated_in(f, query, regions)]
+    countries = countries_in_query(query)
+    place_values = countries or regions
+    if add_place_field and place_values and place_field(plan.field_names) is None:
+        spec = FieldSpec(name="country", type="string",
+                         description="the country these facts are about, exactly as the page states it")
+        plan = plan.model_copy(update={"fields": [*plan.fields, spec]})
+    names = plan.field_names
+    filters = [f for f in plan.filters if f.field in names and _stated_in(f, query, regions, countries)]
     place = place_field(names)
-    if place and regions and not any(f.field == place for f in filters):
-        filters.append(FieldFilter(field=place, values=regions))
+    # A broader place the LLM chose ("Africa" for "South African") was not stated, so it is gone by now.
+    if place and place_values and not any(f.field == place for f in filters):
+        filters.append(FieldFilter(field=place, values=place_values))
     return plan.model_copy(update={"filters": filters})
 
 

@@ -12,15 +12,22 @@ from collections import Counter
 from datetime import date
 
 from ..schemas.models import Page, ResearchPlan
-from .dates import MONTHS, NOT_RELEASED, parse_date
+from .date_context import date_context_problem, is_release_field
+from .dates import MONTHS, NOT_RELEASED, month_day, parse_date, year_from_published
 
 _NON_ALNUM = re.compile(r"[^0-9a-z]+")
 
 
+_PLUS = re.compile(r"\s*\+")
+
+
 def norm(text: str | None) -> str:
+    """Lowercase words and numbers only. '+' is kept as the word 'plus': 'Galaxy S23+' and
+    'Galaxy S23' are two phones ('Galaxy S23 Plus' is the same one as 'Galaxy S23+')."""
     if not text:
         return ""
     text = unicodedata.normalize("NFKC", str(text)).lower()
+    text = _PLUS.sub(" plus ", text)
     return " " + _NON_ALNUM.sub(" ", text).strip() + " "
 
 
@@ -144,17 +151,31 @@ class Validator:
             if parsed:
                 ev = norm(evidence)
                 if f" {parsed.earliest.year} " not in ev:
-                    return False
+                    # "Starting August 13" written as "2024-08-13": the year must be the one the
+                    # page's own publish date gives, and month and day must be in the quote.
+                    return self._year_from_page(parsed, evidence, page)
                 if parsed.precision in {"day", "month"}:
                     month_names = [k for k, m in MONTHS.items() if m == parsed.earliest.month]
                     return any(f" {name} " in ev for name in month_names) or f" {parsed.earliest.month:02d} " in ev
                 return True
         return False
 
+    @staticmethod
+    def _year_from_page(parsed, evidence: str, page: Page) -> bool:
+        if page.published is None or parsed.precision != "day":
+            return False
+        d = parsed.earliest
+        md = month_day(evidence)
+        if md != (d.month, d.day):
+            return False
+        inferred = year_from_published(d.month, d.day, page.published)
+        return inferred is not None and inferred.earliest == d
+
     def validate(self, records: list[dict], pages: dict[str, Page]) -> tuple[list[dict], dict]:
         report: Counter = Counter()
         kept: list[dict] = []
         date_fields = {f.name for f in self.plan.fields if f.type == "date"}
+        release_fields = {n for n in date_fields if is_release_field(n)}
         key_fields = self.plan.key_fields or self.plan.field_names[:1]
         for rec in records:
             report["raw"] += 1
@@ -210,9 +231,24 @@ class Validator:
                 if name == self.plan.date_field and self.plan.exclude_future and NOT_RELEASED.search(raw):
                     reject = "dropped_not_yet_released"
                     break
+                # "Pre-orders open February 3", "on promotion from August 13", "requires iOS 18":
+                # the words around the date say it is not when the item went on sale.
+                if name in release_fields:
+                    problem = date_context_problem(raw, evidence, page.text)
+                    if problem:
+                        out[name] = None
+                        report[f"values_removed_date_{problem}"] += 1
+                        continue
                 parsed = parse_date(raw)
                 if parsed is None:
-                    # "March 11" (no year) or free text: not a usable date
+                    # "Starting August 13": the year comes from the page's own publish date.
+                    md = month_day(raw)
+                    if md and page.published is not None:
+                        parsed = year_from_published(*md, page.published)
+                        if parsed:
+                            report["values_year_from_publish_date"] += 1
+                if parsed is None:
+                    # "March 11" on a page without a publish date, or free text: not a usable date
                     out[name] = None
                     report["values_removed_not_a_date"] += 1
                     continue

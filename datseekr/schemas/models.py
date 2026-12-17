@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -88,6 +88,7 @@ class Page(BaseModel):
     title: str = ""
     text: str
     fetched_at: datetime = Field(default_factory=utcnow)
+    published: date | None = Field(default=None, description="Publish date the page states (meta tags or URL)")
 
 
 class Evaluation(BaseModel):

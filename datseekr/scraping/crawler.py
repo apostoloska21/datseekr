@@ -17,6 +17,7 @@ import httpx
 
 from ..schemas.models import Page
 from .extractor import html_to_text
+from .published import published_date
 
 log = logging.getLogger("datseekr")
 
@@ -121,7 +122,7 @@ class HttpxFetcher(BaseFetcher):
         title, text = html_to_text(html, url)
         if len(text.strip()) < 200:
             raise EmptyPage("page has almost no text (JavaScript-only?)")
-        return Page(url=url, title=title, text=text)
+        return Page(url=url, title=title, text=text, published=published_date(html, url))
 
     async def aclose(self) -> None:
         if self._client is not None:
@@ -161,8 +162,10 @@ class Crawl4AIFetcher(BaseFetcher):
         text = getattr(md, "raw_markdown", None) or str(md or "")
         if len(text.strip()) < 200:
             raise FetchError("page has almost no text")
-        title = (getattr(result, "metadata", None) or {}).get("title", "") or ""
-        return Page(url=url, title=title, text=text)
+        meta = getattr(result, "metadata", None) or {}
+        title = meta.get("title", "") or ""
+        html = getattr(result, "html", "") or ""
+        return Page(url=url, title=title, text=text, published=published_date(html, url))
 
     async def aclose(self) -> None:
         if self._crawler is not None:
