@@ -18,6 +18,7 @@ from ..scraping.crawler import BaseFetcher, FetchBlocked
 from ..scraping.extractor import Extractor
 from ..validation.deduplication import merge_records
 from ..validation.filters import apply_filters, page_context
+from ..validation.filters import per_source as filter_per_source
 from ..validation.relevance import RelevanceFilter
 from ..validation.validator import Validator
 from .planner import core_topic
@@ -125,9 +126,14 @@ class ResearchEngine:
         if self.off_topic:
             report["raw"] = report.get("raw", 0) + len(self.off_topic)
             report["dropped_off_topic"] = len(self.off_topic)
-        rows = merge_records(kept, plan)
         contexts = {u: page_context(p.title, u) for u, p in self.pages.items()}
-        rows, filter_report = apply_filters(rows, plan, strict=self.strict, contexts=contexts)
+        if filter_per_source(plan):
+            # Each page proves the place for its own date; then rows from several pages are merged.
+            kept, filter_report = apply_filters(kept, plan, strict=self.strict, contexts=contexts)
+            rows = merge_records(kept, plan)
+        else:
+            rows = merge_records(kept, plan)
+            rows, filter_report = apply_filters(rows, plan, strict=self.strict, contexts=contexts)
         report.update(filter_report)
         self.validation_report = report
         self.rows = rows

@@ -11,8 +11,9 @@ from .validator import entity_noun, norm
 
 
 def _compact(text: str) -> str:
-    """'Bartender 4', 'Bartender4' and 'bartender-4' -> 'bartender4'."""
-    return re.sub(r"[\W_]+", "", text.lower())
+    """'Bartender 4', 'Bartender4' and 'bartender-4' -> 'bartender4'. '+' stays as 'plus':
+    'Galaxy S23+' -> 'galaxys23plus', never the same as 'Galaxy S23'."""
+    return re.sub(r"[\W_]+", "", text.lower().replace("+", "plus"))
 
 
 _ICON_LETTER = re.compile(r"^([^\W\d_])\s+(?=(\w{2,}))")

@@ -227,7 +227,7 @@ class WebScout:
                 plan = await Planner(self.llm, max_queries=self.max_queries,
                                      today=self.today).aplan(query, names)
                 plan = apply_overrides(plan, field_specs, recipe_obj)
-                plan = resolve_filters(plan, query)
+                plan = resolve_filters(plan, query, add_place_field=not field_specs and recipe_obj is None)
             log.info("plan: %s", plan.model_dump_json())
             if mode == "ai":
                 strategy = AIResearchStrategy()

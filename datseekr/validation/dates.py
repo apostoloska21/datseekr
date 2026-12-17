@@ -86,3 +86,48 @@ def parse_date(text: str | None) -> ParsedDate | None:
         y = int(m[1])
         return ParsedDate(str(y), "year", date(y, 1, 1))
     return None
+
+
+_MD = re.compile(rf"\b{_M} {_D}\b(?! ?(?:19|20)\d{{2}})")  # August 13 / Aug 13th
+_DM = re.compile(rf"\b{_D} (?:of )?{_M}\b(?! ?(?:19|20)\d{{2}})")  # 13 August / 13th of August
+
+
+def month_day(text: str | None) -> tuple[int, int] | None:
+    """'Starting August 13' -> (8, 13); '13th of Aug.' -> (8, 13). None when a year is written too
+    (parse_date handles those) or when there is no month name with a day."""
+    if not text:
+        return None
+    s = re.sub(r"\s+", " ", text.strip().lower().replace(",", " "))
+    if re.search(r"\b(?:19|20)\d{2}\b", s):
+        return None
+    m = _MD.search(s)
+    if m:
+        mon, day = MONTHS[m[1][:3]], int(m[2])
+    else:
+        m = _DM.search(s)
+        if not m:
+            return None
+        mon, day = MONTHS[m[2][:3]], int(m[1])
+    try:
+        date(2000, mon, day)  # leap year: accepts Feb 29
+    except ValueError:
+        return None
+    return mon, day
+
+
+def year_from_published(mon: int, day: int, published: date, *, before_days: int = 90) -> ParsedDate | None:
+    """A date written without a year in an article published on `published`.
+
+    Articles mostly announce what comes next ("Starting August 13" in a note from August 5), and
+    sometimes look back a little ("launched on December 12" in a note from February). The year is the
+    one that puts the date between `before_days` before and one year minus that after publication.
+    """
+    for y in (published.year, published.year + 1, published.year - 1):
+        try:
+            d = date(y, mon, day)
+        except ValueError:  # Feb 29 in a non-leap year
+            continue
+        delta = (d - published).days
+        if -before_days <= delta < 365 - before_days:
+            return ParsedDate(d.isoformat(), "day", d)
+    return None

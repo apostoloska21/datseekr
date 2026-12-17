@@ -14,7 +14,8 @@ from collections import Counter
 from ..schemas.models import FieldFilter, ResearchPlan
 import re
 
-from .regions import countries_in, expand_region, regions_in_query
+from .date_context import is_release_field
+from .regions import countries_in, domain_country, expand_region, place_field, regions_in_query
 from .validator import norm
 
 
@@ -52,9 +53,27 @@ def _allowed_countries(flt: FieldFilter) -> set[str]:
 
 
 def page_context(title: str, url: str) -> str:
-    """'List of 458 Telecom Companies in South Africa' + 'companydata.com/south-africa/telecom' as text."""
+    """'List of 458 Telecom Companies in South Africa' + 'companydata.com/south-africa/telecom' as text.
+    A country web domain counts too: a page on 'mybroadband.co.za' is a South African page."""
     path = re.sub(r"^https?://[^/]+", "", url or "")
-    return f"{title or ''} {re.sub(r'[-_/.]+', ' ', path)}"
+    return f"{title or ''} {re.sub(r'[-_/.]+', ' ', path)} {domain_country(url) or ''}".strip()
+
+
+def evidence_says(evidence: str, flt: FieldFilter) -> bool:
+    """The row's own quote names the allowed place and no other: 'available in South Africa from
+    14 February'. Evidence can only prove a condition here, never drop a row."""
+    allowed = _allowed_countries(flt)
+    named = countries_in(evidence)
+    return bool(allowed and named) and named <= allowed
+
+
+def per_source(plan: ResearchPlan) -> bool:
+    """Release dates differ per country (GSMArena's global 3 February vs 14 February in South Africa),
+    so with a place condition each page's record must prove the place for its own date, before rows
+    from several pages are merged. Other conditions (a company's country) are judged after merging."""
+    place = place_field(plan.field_names)
+    return bool(plan.date_field and is_release_field(plan.date_field) and place
+                and any(f.field == place for f in plan.filters))
 
 
 def page_says(context: str, flt: FieldFilter) -> bool:
@@ -90,6 +109,12 @@ def apply_filters(rows: list[dict], plan: ResearchPlan, *, strict: bool = True,
                    for v, f in zip(verdicts, filters)]
             if new != verdicts:
                 report["kept_filter_from_page_title"] += 1
+            verdicts = new
+        if any(v is None for v in verdicts) and row.get("evidence"):
+            new = [True if v is None and evidence_says(row["evidence"], f) else v
+                   for v, f in zip(verdicts, filters)]
+            if new != verdicts:
+                report["kept_filter_from_evidence"] += 1
             verdicts = new
         if any(v is None for v in verdicts):
             if strict:

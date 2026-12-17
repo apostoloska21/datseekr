@@ -11,6 +11,7 @@ from bs4 import BeautifulSoup
 
 from ..llm.base import BaseLLM, LLMError, LLMTimeout
 from ..schemas.models import Page, ResearchPlan
+from ..validation.date_context import is_release_field
 
 log = logging.getLogger("datseekr")
 
@@ -160,6 +161,9 @@ def extraction_prompt(plan: ResearchPlan, page: Page, chunk: str) -> str:
                            f"{plan.date_range[0]} and {plan.date_range[1]}.")
     if plan.exclude_future:
         constraints.append("Skip items that are only announced, rumored, expected or 'coming soon'.")
+    if plan.date_field and is_release_field(plan.date_field):
+        constraints.append(f"{plan.date_field} is the day the item went on sale. A pre-order date, a "
+                           "promotion or discount date, or a software update date is not it: use null.")
     constraint_text = ("\nConstraints:\n" + "\n".join(f"- {c}" for c in constraints)) if constraints else ""
     return f"""Research goal: {plan.intent}
 
@@ -170,7 +174,8 @@ Fields:
 {constraint_text}
 Rules:
 - Use ONLY the PAGE TEXT. Do not add items or values from memory.
-- Copy dates exactly as written on the page (e.g. "2020, October 23" or "23 October 2020").
+- Copy dates exactly as written on the page (e.g. "2020, October 23" or "23 October 2020"). If the
+  page writes no year ("Starting August 13"), copy it without a year; never add one.
 - Copy names in full as written. Never cut a name in the wrong place: "Nothing Phone (3a)" is
   brand "Nothing" + model "Phone (3a)", not brand "Phone".
 - A maker/company field holds the company (e.g. "Apple", "Samsung"), never a product line
